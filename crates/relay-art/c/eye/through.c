@@ -251,12 +251,12 @@ static float best_side(const ThroughOf *o, Through *t, float floor_) {
     }
     return t->n ? best / (float)t->n : 0.f;
 }
-/// A round or square length of something, a pole, a rope, a branch: closed, and no thicker than an eighth of its length.
+/// A round or square length of something, a pole, a rope, a branch: closed, no thicker than an eighth of its length, and about straight: a cord laid round a pack has no end.
 static bool rod(const Work *w, uint32_t p, float *thick, float *long_) {
     const Stuff *s = &AT(w->is, p);
     *long_ = len(sub(AT(w->hi, p), AT(w->lo, p)));
     *thick = (float)(4. * fabs(s->in) / most(s->skin, 1e-30));
-    return !s->open && *thick > 0.f && *thick * 8.f < *long_ && s->skin * s->skin < 32. * fabs(s->in) * (double)*long_;
+    return !s->open && *thick > 0.f && *thick * 8.f < *long_ && s->skin * s->skin < 18. * fabs(s->in) * (double)*long_;
 }
 /// A cloth: one sheet with an edge, or two close to each other, as wide as a good part of the whole, and not what all of it stands on.
 static bool cloth(const Work *w, uint32_t p) {
@@ -357,14 +357,6 @@ Throughs through_find(Mem *m, const ThroughOf *o, unsigned threads) {
     for (size_t i = 0; i < o->s->at.n; i++) if (!(len(o->s->at.p[i]) < 1e7f)) return out;
     Mem own;
     mem_open(&own);
-    w.tree = bvh_wide(&own, o->tree, threads);
-    Cutting c = {.w = &w};
-    SIZED(&own, c.own, o->edges->ends.n / EDGES + 1);
-    for (size_t i = 0; i < c.own.n; i++) { c.own.p[i] = (Own){0}; mem_open(&c.own.p[i].mem); }
-    share(o->edges->ends.n, EDGES, threads, cutting, &c);
-    Keyeds pairs = {0}, spare = {0}, once = {0};
-    for (size_t i = 0; i < c.own.n; i++) { for (size_t k = 0; k < c.own.p[i].l.n; k++) PUSH(&own, pairs, c.own.p[i].l.p[k]); mem_close(&c.own.p[i].mem); }
-    if (pairs.n) sort_keyed(&own, &pairs, &spare, threads);
     // The faces of each piece, and its box.
     Ids next = {0};
     SIZED(&own, w.first, o->pieces + 1);
@@ -388,6 +380,19 @@ Throughs through_find(Mem *m, const ThroughOf *o, unsigned threads) {
         s->in += (double)dot(sub(x.p[0], from), cross(sub(x.p[1], from), sub(x.p[2], from))) / 6.;
     }
     for (size_t e = 0; e < o->edges->ends.n; e++) if (AT(o->edges->start, e + 1) - AT(o->edges->start, e) == 1) AT(w.is, AT(*o->piece, AT(o->edges->corner_face, AT(o->edges->corners, AT(o->edges->start, e))))).open++;
+    w.floor_ = FLT_MAX;
+    for (size_t i = 0; i < o->pieces; i++) w.floor_ = leastf(w.floor_, AT(w.lo, i).c[2]);
+    bool any[2] = {false, false};
+    for (uint32_t p = 0; o->poles && p < o->pieces; p++) { float thick, long_; any[0] |= rod(&w, p, &thick, &long_); any[1] |= cloth(&w, p); }
+    if (o->poles && !(any[0] && any[1])) { mem_close(&own); return out; }
+    w.tree = bvh_wide(&own, o->tree, threads);
+    Cutting c = {.w = &w};
+    SIZED(&own, c.own, o->edges->ends.n / EDGES + 1);
+    for (size_t i = 0; i < c.own.n; i++) { c.own.p[i] = (Own){0}; mem_open(&c.own.p[i].mem); }
+    share(o->edges->ends.n, EDGES, threads, cutting, &c);
+    Keyeds pairs = {0}, spare = {0}, once = {0};
+    for (size_t i = 0; i < c.own.n; i++) { for (size_t k = 0; k < c.own.p[i].l.n; k++) PUSH(&own, pairs, c.own.p[i].l.p[k]); mem_close(&c.own.p[i].mem); }
+    if (pairs.n) sort_keyed(&own, &pairs, &spare, threads);
     SIZED(&own, w.face, o->piece->n);
     for (size_t i = 0; i < o->piece->n; i++) AT(w.face, AT(next, o->piece->p[i])++) = (uint32_t)i;
     // Crumbs are left out: a nail, a stitch, a pebble. Of a wall of stones, a heap, as many as can be gone over in a moment, the largest first.
@@ -396,7 +401,8 @@ Throughs through_find(Mem *m, const ThroughOf *o, unsigned threads) {
         const uint32_t p = (uint32_t)(pairs.p[i].key >> 32), q = (uint32_t)pairs.p[i].key;
         if ((i && pairs.p[i].key == pairs.p[i - 1].key) || AT(o->skip, p) || AT(o->skip, q)) continue;
         const float is = leastf(len(sub(AT(w.hi, p), AT(w.lo, p))), len(sub(AT(w.hi, q), AT(w.lo, q)))) / o->size;
-        if (is < .02f) continue;
+        float thick, long_;
+        if (is < .02f || (o->poles && !(rod(&w, p, &thick, &long_) && cloth(&w, q)) && !(rod(&w, q, &thick, &long_) && cloth(&w, p)))) continue;
         PUSH(&own, large, ((Keyed){UINT64_MAX - (uint64_t)(is * 1e6f), (uint32_t)once.n}));
         PUSH(&own, once, pairs.p[i]);
     }
@@ -422,8 +428,6 @@ Throughs through_find(Mem *m, const ThroughOf *o, unsigned threads) {
         SIZED(&own, w.points, w.own.p[o->pieces]);
         FILL(w.local, SEE_NONE);
     }
-    w.floor_ = FLT_MAX;
-    for (size_t i = 0; i < o->pieces; i++) w.floor_ = leastf(w.floor_, AT(w.lo, i).c[2]);
     All all = {.w = &w, .pairs = &once};
     SIZED(&own, all.own, once.n);
     for (size_t i = 0; i < once.n; i++) { all.own.p[i] = (Said){0}; mem_open(&all.own.p[i].mem); }

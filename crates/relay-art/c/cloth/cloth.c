@@ -8,7 +8,8 @@ static const float FAR = 0.25f;      // past this nothing is looked for
 
 /// What a point knows of a wall.
 typedef struct { D3 at; double good; D3 q, n; float far; bool plane; } Near;
-typedef struct { double deep; D3 way; bool is; } Hit;
+typedef struct { double deep; D3 way; bool is, firm; } Hit;
+static double rubs(const ClothRules *r, bool firm) { return firm && r->grip > 0. ? r->grip : r->friction; }
 typedef struct { Hit at[3]; } Hits;
 LIST(Near, Nears);
 LIST(Hits, AllHits);
@@ -78,7 +79,7 @@ static void ties_on_walls(void *of, size_t from, size_t to) {
             for (int s = 0; s < many; s++) {
                 D3 m = dadd(dmul(p, 1. - SHARES[s]), dmul(q, SHARES[s])), way;
                 double deep;
-                if (touch(f->r, j, m, &AT(f->mid, (i * k + j) * 3 + (size_t)s), f->r->least, &deep, &way) && (!out->at[s].is || deep > out->at[s].deep)) out->at[s] = (Hit){deep, way, true};
+                if (touch(f->r, j, m, &AT(f->mid, (i * k + j) * 3 + (size_t)s), f->r->least, &deep, &way) && (!out->at[s].is || deep > out->at[s].deep)) out->at[s] = (Hit){deep, way, true, j >= f->r->firm};
             }
         }
     }
@@ -89,7 +90,7 @@ static void points_on_walls(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) if (AT(f->w, i) > 0.) for (size_t j = 0; j < k; j++) {
         double deep;
         D3 way;
-        if (touch(f->r, j, AT(f->x, i), &AT(f->near, i * k + j), f->r->gap, &deep, &way)) push(&AT(f->x, i), AT(f->was, i), deep, way, 1., f->r->friction);
+        if (touch(f->r, j, AT(f->x, i), &AT(f->near, i * k + j), f->r->gap, &deep, &way)) push(&AT(f->x, i), AT(f->was, i), deep, way, 1., rubs(f->r, j >= f->r->firm));
     }
 }
 
@@ -298,7 +299,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
         for (size_t i = 0; i < b->n_post_tris; i++) for (int j = 0; j < 3; j++) AT(faces, b->n_tris + i).v[j] = b->post_tris[i].v[j] + (uint32_t)n;
     }
     Apart *own = r->apart > 0. ? apart_new(&mem, np, faces, seams, r->apart, b->step, r->threads) : NULL;
-    if (own && b->n_post_tris) apart_posts(own, b->n_tris, r->gap, r->friction);
+    if (own && b->n_post_tris) apart_posts(own, b->n_tris, r->gap, rubs(r, true));
     double fastest = 0.45 * least(r->gap, r->apart > 0. ? r->apart : r->gap) / dt;
     LedList how = {0};
     for (size_t i = 0; i < b->n_led; i++) {
@@ -405,7 +406,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
                 for (int e = 0; e < 2; e++) {
                     uint32_t p = AT(ties, i).v[e];
                     double part = e ? SHARES[s] : 1. - SHARES[s];
-                    if (AT(w, p) > 0.) push(&AT(x, p), AT(was, p), h->deep, h->way, 0.35 * part / (part * part + (1. - part) * (1. - part)), r->friction);
+                    if (AT(w, p) > 0.) push(&AT(x, p), AT(was, p), h->deep, h->way, 0.35 * part / (part * part + (1. - part) * (1. - part)), rubs(r, h->firm));
                 }
             }
             share(n, MANY_POINTS, r->threads, points_on_walls, &f);

@@ -347,7 +347,9 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
                 const double high = within(up / all, -1., 1.) * 0.4;
                 lean /= all;
                 is = worst[0] * (1. - high) <= worst[1] * (1. + high) ? 1 : 2;
-                if (fabs(lean) > 0.4) { const uint8_t by = lean < 0. ? 1 : 2; if (worst[by - 1] < most_ && worst[by - 1] < worst[2 - by] * 4. + 0.02) is = by; }
+                // Cloth bent over a pole that lies level in the bend itself has more of it outside than in, and is meant to lie on it all the same.
+                const uint8_t by = lean < 0. ? 1 : 2;
+                if (fabs(lean) > ((by == 1 ? -high : high) > 0.1 ? 0.75 : 0.4)) { if (worst[by - 1] < most_ && worst[by - 1] < worst[2 - by] * 4. + 0.02) is = by; }
             }
             // One that stands across the edge is passed beside it, where that is no longer way: to lift the edge over its end is what nobody does.
             for (uint32_t i = w; i < posts.n; i++) if (is && with_of(posts, i) == w && AT(posts, i).side != 3 && AT(goes, i).t.n) {

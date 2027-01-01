@@ -36,6 +36,7 @@ typedef struct {
     double gap;             // how far off what it lies on it stays
     double thick;           // the sheet is the middle of cloth so thick: its inner side stays that far off, and its layers as far apart as it is thick
     double friction, gravity;
+    double grip;            // how it rubs on poles and ropes: canvas on wood 0.5 to 0.7, and less lets an awning off its ridge; who says a friction means that for these too
     bool floored;
     double floor;
     size_t points;          // no more of them are let fall; the rest go along

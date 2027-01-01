@@ -490,6 +490,8 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   So `drape/post.c` takes the thin closed pieces (1 to 80 mm half thick) out of what the cloth falls on, `drape_cleared` moves the whole cloth off each to ONE side before it falls, by
   how it was laid, and in the fall they are faces in the cloth's own `Apart` (`apart_posts`), edge against edge, which nothing slips through. Cloth held where it lies (`hold`) has none.
 - A pin is where the maker meant it, not where the cloth begins: far ones are led there (`ClothLed`), all pins of one eyelet go together, one within a pole is tied to its side.
+- On poles cloth rubs by 0.6, on all else by 0.4 (`grip`; who says friction= means both): an awning that only its foot is pegged slides off its ridge at 0.4. The old one stayed up
+  because a rafter had speared it. What slides off a pole all the same is told of (`slid_post`): "0 edges through" says nothing of a cloth that lies on the ground, so look at the picture.
 - Torn is what stays torn: 8 looks in a row, not drawing in, and more than a few threads. What a pattern is too short for lies drawn out, and it is said between which two points.
 - `cloth/apart.c` is where the time goes: boxes in floats, cells looked at once, and only points that may have come near are looked at anew.
 - Folds of worn clothes are no longer drawn on (`cloth_folded` is gone): the cloth is cut with real slack, bends as little as real stuff does, and buckles by

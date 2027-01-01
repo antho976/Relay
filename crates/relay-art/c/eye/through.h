@@ -3,8 +3,8 @@
 #include "review/see.h"
 #include "mesh/bvh.h"
 
-/// `s`: triangles whose points in one place are one; `piece`: of each of them; `skip`: of each piece, whether it is glass, hair or light, which nothing is said of.
-typedef struct { const Mesh *s; const EdgeMap *edges; const Ids *piece; const Bvh *tree; Flags skip; size_t pieces; float size; } ThroughOf;
+/// `s`: triangles whose points in one place are one; `piece`: of each of them; `skip`: of each piece, whether it is glass, hair or light, which nothing is said of; `poles`: only poles whose ends stand out of a cloth are looked for, which costs next to nothing where there is none of either.
+typedef struct { const Mesh *s; const EdgeMap *edges; const Ids *piece; const Bvh *tree; Flags skip; size_t pieces; float size; bool poles; } ThroughOf;
 enum { THROUGH_SPOTS = 40 };
 #define THROUGH_TOLD 1.2f
 /// `a` goes through `b`. `out`: how far it stands out of it where it should not be seen, `seen`: how large that is, in square metres; `deep`: how far it goes in between; `at`: the

@@ -1,6 +1,7 @@
 // `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
 #include "service/body.h"
 #include "check/spoilt.h"
+#include "eye/through.h"
 #include "model/npz.h"
 #include "probe/great.h"
 #include "service/faults.h"
@@ -99,12 +100,34 @@ static bool ruled(Duty *a, Probed *g) {
     }
     return true;
 }
+/// A pole laid through a cloth: its end stands out of it. `look` tells of it too, and of all else that goes through something.
+static void speared(Mem *m, Probed *g, unsigned threads) {
+    ThroughOf of = {.s = &g->form.mesh, .edges = &g->form.edges, .piece = &g->form.piece, .tree = &g->form.tree, .pieces = g->form.pieces.n, .size = g->form.big, .poles = true};
+    SIZED(m, of.skip, of.pieces);
+    for (size_t i = 0; i < of.pieces; i++) {
+        const uint32_t mat = AT(g->file.parts, AT(g->form.pieces, i).part).mat;
+        of.skip.p[i] = mat < g->file.mats.n && (g->file.mats.p[mat].clear || g->file.mats.p[mat].blend || g->file.mats.p[mat].cut || g->file.mats.p[mat].glows);
+    }
+    const Throughs l = through_find(m, &of, threads);
+    ProbeSpots at = {0};
+    const char *what = "";
+    for (size_t i = 0; i < l.n; i++) {
+        const Through *t = &l.p[i];
+        if (!t->sheet) continue;
+        const uint32_t a = AT(g->form.pieces, t->a).part;
+        const V3 d = mul(add(AT(g->form.pieces, t->a).lo, AT(g->form.pieces, t->a).hi), .5f);
+        PUSH(m, at, ((ProbeSpot){t->at, t->out, 1, a, NULL}));
+        what = jot_fmt(m, "%s%s(%.3f, %.3f, %.3f), %s of %s about (%.2f, %.2f, %.2f)", what, at.n > 1 ? "; " : "", (double)t->at.c[0], (double)t->at.c[1], (double)t->at.c[2], probe_mm(m, (double)t->out), AT(g->file.parts, a).name, (double)d.c[0], (double)d.c[1], (double)d.c[2]);
+    }
+    if (at.n) PUSH(m, g->finds, ((ProbeFind){"speared", false, jot_fmt(m, "%zu pole%s through a cloth, the end out of it: %s", at.n, at.n == 1 ? " goes" : "s go", what), "lay the cloth over that end, or end it under the cloth", at, "m out", false, {{0}, {0}, 0.f}}));
+}
 static bool looked(Duty *a, const char *rel, Probed *g) {
     Mem *m = a->m;
     if (!opened(a, rel, g)) return false;
     if (!g->file.tris.n) return WRONG(a, "%s holds no triangles%s", rel, g->file.lines ? ", only points or lines" : "");
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
     probe_out(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    speared(m, g, a->tool->threads);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
     check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);
@@ -268,7 +291,7 @@ Tree *duty_probed(Duty *a, const char *rel) {
     for (size_t i = 0; i < more.n; i++) {
         bool is = !strcmp(more.p[i], "all") || !strcmp(more.p[i], "parts") || !strcmp(more.p[i], "skins");
         // What there is none of is said so, and is no wrong call.
-        static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "through", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "shows", "sunk", "foot",
+        static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "through", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "speared", "shows", "sunk", "foot",
             "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_waste", "texels_uneven", "normal_mirrored",
             "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "cut_empty", "buried", "uv_bleed", "blurred", "tile_edge", "repeats", "light_painted"}, *const MOVES[] = {"torn", "poke", "jump", "loop", "slide", "ground", "touch", "balance", "clip", "stretch", "hinge", "weight", "arc", "settle", "lifeless", "held", "length",
             "root", "name", "sides", "weights", "size", "file",
@@ -359,6 +382,7 @@ bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckF
     g->file.marked = true;
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
     probe_out(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    speared(m, g, a->tool->threads);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
     check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);

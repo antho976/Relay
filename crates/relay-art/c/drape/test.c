@@ -582,7 +582,7 @@ static int refused(Shelf1 *s) {
         {"t", "{\"through\": [[0, 0, 1], [0, 0]], \"on\": \"ball.npz\"}", "place 1"}, {"t", "{\"through\": [[0, 0, 1], [0, 0, 1]], \"on\": \"ball.npz\"}", "are one"}, {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]]}", "on is"},
         {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]], \"on\": \"ball.npz\", \"wide\": -1}", "metres"}, {"r", "{\"path\": \"ball.npz\", \"on\": \"ball.npz\"}", "no array o"}, {"r", "{\"path\": \"rag.glb\", \"on\": \"ball.npz\"}", "is no .npz"},
         {"r", "{\"on\": \"ball.npz\"}", "path is an .npz"}, {"s", "{\"path\": \"three.npz\", \"floor\": 0.2}", NULL},
-        {"s", "{\"path\": \"tight.npz\"}", "go through each other as you laid it"},
+        {"s", "{\"path\": \"tight.npz\"}", "as you laid it, and each is kept off the other"},
     };
     int bad = 0;
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
@@ -594,9 +594,10 @@ static int refused(Shelf1 *s) {
         DrapeLine l;
         DrapeSeen r;
         const char *why = ALL[i][0][0] == 's' ? drape_asked(&own, &ask, &by, &a) : ALL[i][0][0] == 't' ? drape_line_asked(&own, &ask, &by, &l) : drape_rays_asked(&own, &ask, &by, &r);
-        // One is done or not, but never in silence.
-        const bool is = ALL[i][2] ? why && strstr(why, ALL[i][2]) : why || a.wrong.n;
-        if (!is) { printf("%s: %s\n", ALL[i][1], why ? why : "it was done"); bad++; }
+        // One is done or not, but never in silence: what is done is told by the same words.
+        bool is = ALL[i][2] ? why && strstr(why, ALL[i][2]) : why || a.wrong.n;
+        for (size_t k = 0; !why && ALL[i][2] && k < a.wrong.n; k++) is |= strstr(AT(a.wrong, k).what, ALL[i][2]) != NULL;
+        if (!is) { printf("%s: %s\n", ALL[i][1], why ? why : "it was done"); for (size_t k = 0; !why && k < a.wrong.n; k++) printf("  %s\n", AT(a.wrong, k).what); bad++; }
         mem_close(&own);
     }
     printf("refused: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);

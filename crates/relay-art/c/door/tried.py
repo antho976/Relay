@@ -1593,6 +1593,38 @@ said = sleeve.copy(uv=np.float32(np.where(flat > [9, .3], [0, .3] + .4 * (flat -
 told("cloth far longer than its uv is told of", any("times as long for its uv" in x["what"] for x in said), str(said)[:200])
 finer = sleeve.copy(uv=np.float32(flat)).settled(pin=ends, rest=flat, press=9, finer=1, rough=True)
 told("finer cloth brings its triangles and uv", len(finer.f) == 4 * len(sleeve.f) and finer.uv.shape == (len(finer.f), 3, 2) and finer.f.max() == len(finer.v) - 1 and not finer.told.get("wrong"), str(finer.told)[:200])
+# The uv half as long as the cut, over a third of it, and nothing stretched in the fall: rest= is what is told of.
+said = sleeve.copy(uv=np.float32(np.where(flat > [9, .3], [0, .3] + .4 * (flat - [0, .3]), flat))).settled(pin=ends, rest=flat, press=9).told.get("wrong", ())
+told("uv that is not of the cut is laid to the cut", any("rest= cuts the cloth" in x["what"] for x in said), str(said)[:200])
+# An awning on a pole that it was laid through, tied at two single points within it: the pole does not come through, and a pole that does is told of.
+k_, u_ = 61, np.linspace(-1, 1, 61)
+awn = np.stack([np.tile(u_[:, None], k_), np.tile(u_ * .7, (k_, 1)), 1.2 - np.tile(np.abs(u_ + .6) * .5, (k_, 1))], -1).reshape(-1, 3)
+at_ = np.arange(k_ * k_).reshape(k_, k_)
+q_ = [x.ravel() for x in (at_[:-1, :-1], at_[1:, :-1], at_[1:, 1:], at_[:-1, 1:])]
+awn = ra.Mesh(np.float32(awn), np.r_[np.c_[q_[0], q_[1], q_[2]], np.c_[q_[0], q_[2], q_[3]]], mat="Cloth")
+
+
+
+def pole(a, b, r, n=12, rows=24):
+    """A closed round pole from a to b."""
+    a, b = np.float64(a), np.float64(b)
+    x = np.cross(b - a, (.3, .5, .8))
+    x /= np.linalg.norm(x)
+    y = np.cross(b - a, x) / np.linalg.norm(b - a)
+    t = np.arange(n) / n * 2 * np.pi
+    v = (a + (b - a) * np.linspace(0, 1, rows)[:, None])[:, None] + r * (np.cos(t)[:, None] * x + np.sin(t)[:, None] * y)
+    i, j = np.arange(n * (rows - 1)).reshape(-1, n), np.arange(n)
+    f = np.r_[np.c_[i.ravel(), np.roll(i, -1, 1).ravel(), i.ravel() + n], np.c_[np.roll(i, -1, 1).ravel(), np.roll(i, -1, 1).ravel() + n, i.ravel() + n],
+              np.c_[np.full(n, n * rows), np.roll(j, -1), j], np.c_[np.full(n, n * rows + 1), j + n * (rows - 1), np.roll(j, -1) + n * (rows - 1)]]
+    return ra.Mesh(np.float32(np.r_[v.reshape(-1, 3), [a, b]]), f, mat="Pole")
+
+
+pole_ = pole((-1.2, -.42, 1.2), (1.2, -.42, 1.2), .02)
+hung = awn.settled(on=[pole_], pin=[at_[6, 12], at_[-7, 12]], floor=0)
+ray = ra.ask("rays", path=ra.npz(o=np.float32([[-1.3, -.42, 1.2]]), d=np.float32([[1, 0, 0]])), on=[hung], far=2.6)["arrays"]
+told("a pole does not go through what hangs on it", ray["body"].reshape(-1)[0] < 0 and hung.v[:, 2].max() > 1.2, str(hung.told)[:300])
+post_ = pole((0, 0, .1), (.1, .1, 1.1), .02)
+told("check tells of a pole's end through a cloth", "speared" in str(ra.ask("check", path=awn + post_)) and "speared" not in str(ra.ask("check", path=hung + pole_)), str(ra.ask("check", path=awn + post_))[:600])
 said = sleeve.copy(uv=np.float32(flat)).settled(pin=ends[ends > k], rest=flat, folds=8)
 mid = np.hypot(*said.v[ring[n // 2], :2].T); over = mid > mid.mean()
 told("folds laid across it stay", not said.told.get("wrong") and 7 <= (over & ~np.roll(over, 1)).sum() <= 9, f"{(over & ~np.roll(over, 1)).sum()} folds, {said.told}")

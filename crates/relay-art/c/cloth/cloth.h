@@ -45,6 +45,7 @@ typedef struct {
     bool floored;
     double rub;                                       // how much its threads rub against each other, times a garment's; 0: 1
     double torn;                                      // a thread so many times as long as its rest is torn; 0: 4
+    double grip; size_t firm;                         // how the walls from the `firm`-th on and the posts rub; 0: as all does, `friction`
     double led;                                       // in how many seconds what is led is there
 } ClothRules;
 

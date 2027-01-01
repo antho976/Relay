@@ -83,6 +83,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
     if (!(points >= 100. && points <= 200000.)) return "points is how many of them are let fall, 100 to 200000: 24000 is usual, the rest go along";
     if (!(times >= 0. && times <= 3.) || times != floor(times)) return "finer is how often each triangle is cut in four: 0 to 3";
     if (!(thick >= 0. && thick < 1.)) return "thick is metres: 0.002 is thick linen, 0 leaves it a sheet";
+    if (said(ask, "friction")) set.grip = set.friction;
     set.points = (size_t)points;
     const Json *fabric = said(ask, "fabric");
     if (fabric) {
