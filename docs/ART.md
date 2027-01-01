@@ -1336,8 +1336,10 @@ Chains of bones are the cheaper way for farther figures and were left: a MetaHum
   as strips is never Nanite, which makes large leaves of it, so give what wears fur its far versions. Fur that lies close to its body throws a
   shadow of its own at the first LOD alone: from the second on the body throws it.
 - **What it costs in a game**, by a scene of eight furred beasts, nine dressed people and six props of 100,000 to 200,000 triangles (5.9, RTX 4070, 2560x1440, all at Epic): the sun's
-  shadow of fur is the largest part of a beast near by. `r.Shadow.Virtual.ResolutionLodBiasDirectional 0` (and `..Moving 0`) in place of Epic's -1.5 took a third of all shadow
-  time away, 2.6 ms of 22, and no eye found it in the picture. That is the project's to set; the import leaves it alone.
+  shadow of fur is the largest part of a beast near by. `r.Shadow.Virtual.ResolutionLodBiasDirectional 0` (and `..Moving 0`) in place of Epic's -1.5 took
+  2.4 ms of 21 away where a beast stands 2 m off, and nothing from 8 m on; side by side the pictures were the same. That is the project's to set; the import
+  leaves it alone. A flame's lamp throws shadows, however small: without virtual shadow maps each cost 2.5 ms at any distance, a lantern's as much as a
+  fire's. Where many burn, take Cast Shadows off all but the nearest.
 - **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 57 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
   game stay in use; deleted ones are made again, and the parents that stood on them drawn anew). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
