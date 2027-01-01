@@ -972,6 +972,18 @@ def _lit_through(m, used, mats):
     return None
 
 
+def _nap(m, name, picture):
+    """The nap of a cloth whose colour is a picture: its paint's own, paler (as stuff_nap in stuff/stuff.c). Left grey it lies on red cloth as a film of dust."""
+    on = np.flatnonzero(m.mat == m.mats.index(name))
+    t, x = _f64(m.v)[m.f[on]], _bytes(picture, f"{name}'s color")
+    area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) + 1e-20
+    at = (np.nan_to_num(np.asarray(m.uv)[on].mean(1)) % 1 * (x.shape[1], x.shape[0])).astype(np.int64)
+    c = x[x.shape[0] - 1 - at[:, 1] % x.shape[0], at[:, 0] % x.shape[1], :3] / 255.      # v goes up, its rows down
+    c = np.average(np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4), axis=0, weights=area)
+    c = .9 * c ** .65 + .02
+    return tuple(round(float(y), 4) for y in np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055))
+
+
 class _Seen(dict):
     """What a look, a check or a bake said: of the mesh as it was then, not of what is made of it."""
 
@@ -2858,6 +2870,9 @@ class Mesh:
             elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
+        for n in used:
+            if "sheen_color" not in mats[n] and ("sheen" in mats[n] or "like" in mats[n]) and np.ndim(mats[n].get("color")) == 3 and self.uv is not None:
+                mats[n]["sheen_color"] = _nap(self, n, mats[n]["color"])
         for x in (_unlooked(self, used, mats), _sunk(self, used), _lit_through(self, used, mats)):
             if x:
                 self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
@@ -10767,6 +10782,8 @@ def read(path):
                                ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
             if of in e.get(have, {}):
                 said[what] = e[have][of]
+        if (most := max(nap := e.get("KHR_materials_sheen", {}).get("sheenColorFactor", (0,)))) > 0:
+            said["sheen"], said["sheen_color"] = most, tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 5) for x in (y / most for y in nap))
         if "transmissionTexture" in e.get("KHR_materials_transmission", {}):
             x = image(e["KHR_materials_transmission"]["transmissionTexture"])[..., 0]
             said["glass"] = x if said.get("glass", 0) >= 1 else np.uint8(np.rint(x * float(said.get("glass", 0))))

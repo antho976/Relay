@@ -2401,6 +2401,34 @@ for r_ in (.004, .012, .02):
     bent_ = np.degrees(np.arccos(np.clip((g[order_[two_] % len(m.f)] * g[order_[two_ + 1] % len(m.f)]).sum(1), -1, 1)))
     told("a rope's strands are not folded", np.mean(bent_ > 75) < .02 and m.n is not None and np.mean((m.n * g[:, None]).sum(-1) > .9999) < .05, (r_, len(m.f), float(np.mean(bent_ > 75))))
 
+# The nap of a painted cloth has its paint's colour, as that of a plain one has; paint that is no cloth gets none; and a file read and written keeps it.
+two_ = np.zeros((32, 32, 3), np.uint8)
+two_[:16], two_[16:] = (200, 20, 20), (20, 20, 200)
+def sheet_(lo, hi, **looks):
+    m = ra.Mesh([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], [(0, 1, 2), (0, 2, 3)], uv=np.float32([(0, lo), (1, lo), (1, hi), (0, hi)]), mat="Cloth")
+    m.looks = {"Cloth": looks}
+    m.write("nap.glb")
+    return ra.read("nap.glb")
+for name_, lo_, hi_, paint_ in (("the upper half of its picture", .5, 1, (200, 20, 20)), ("the lower half", 0, .5, (20, 20, 200))):
+    nap_, plain_ = (sheet_(lo_, hi_, color=c, sheen=.5).looks["Cloth"] for c in (two_, "#%02x%02x%02x" % paint_))
+    told("painted cloth has a nap of its paint's colour: " + name_, off(nap_.get("sheen_color", 0), plain_.get("sheen_color", 1)) < .01 and off(nap_.get("sheen", 0), plain_.get("sheen", 1)) < .01, (nap_.get("sheen_color"), plain_.get("sheen_color")))
+told("paint that is no cloth has no nap", "sheen" not in sheet_(0, 1, color=two_, like="oak").looks["Cloth"])
+told("a nap of one's own colour stays", off(sheet_(0, 1, color=two_, sheen=.5, sheen_color=(1., 1., 1.)).looks["Cloth"].get("sheen_color", 0), (1, 1, 1)) < .01)
+again_ = sheet_(0, 1, color=two_, sheen=.5, sheen_color=(.9, .3, .2))
+was_ = again_.looks["Cloth"].get("sheen")
+again_.write("nap2.glb")
+now_ = ra.read("nap2.glb").looks["Cloth"]
+told("a file read and written keeps its sheen", was_ and off(now_.get("sheen", 0), was_) < .01 and off(now_["sheen_color"], again_.looks["Cloth"]["sheen_color"]) < .01, (was_, now_.get("sheen")))
+
+# Loose fibres and a frayed end, as spec("python") says it: off a skin where length is, for a few triangles each.
+g_ = np.random.default_rng(1)
+cord_ = ball(40, (.01, .01, .08), c="#96805a", mat="Rope")
+at_end_ = cord_.v[:, 2] > .07
+lint_ = cord_.strands("hair", mat="Loose", strands=400, tris=1600, length=.004 + .01 * g_.random(len(cord_.v)), lie=cord_.point_ways() + g_.normal(size=(len(cord_.v), 3)), wide=.0002, fly=1, edge=0)
+told("loose fibres stand off for four triangles each", 400 <= len(lint_.f) <= 2000 and np.percentile(np.hypot(*lint_.v[:, :2].T), 99) > .012, (len(lint_.f), lint_.told))
+fray_ = cord_.strands("hair", mat="Loose", strands=400, tris=2400, length=np.where(at_end_, .02, 0), lie=np.float32([0, 0, 1]) + .35 * g_.normal(size=(len(cord_.v), 3)), wide=.0004, fly=.6, edge=0)
+told("an end frays where length is", fray_.v[:, 2].min() > .06 and fray_.v[:, 2].max() > .088, (len(fray_.f), fray_.v[:, 2].min(), fray_.v[:, 2].max()))
+
 # A cord has the more sides the thicker it is.
 many_ = [int((np.abs(ra.cords([(0, 0, 0), (.3, 0, 0)], r_, pin=[0, -1]).mesh().v[:, 0]) < .1 * r_).sum()) for r_ in (.002, .006, .02)]
 told("a thick cord has more sides", many_ == [8, 10, 16], many_)
