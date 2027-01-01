@@ -4225,65 +4225,302 @@ def curve(line, step, *more):
     return (o[:, :at[0]], *(o[:, a] if y.ndim == 1 else o[:, a:b] for y, a, b in zip(more, at, at[1:]))) if more else o
 
 
+def _lengths(line):
+    """How far along each point of a line lies, 0 to 1."""
+    t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    return t / max(t[-1], 1e-300)
+
+
+def _rolled(y, axis, m, how):
+    """`how` of the m before and behind each along an axis, as its edges go on beyond it."""
+    y = np.pad(y, [(m, m) if a == axis else (0, 0) for a in range(y.ndim)], "edge")
+    return how(np.lib.stride_tricks.sliding_window_view(y, 2 * m + 1, axis), -1)
+
+
 class _Grid(ctypes.Structure):
     _fields_ = [("many", ctypes.c_uint32 * 3), ("threads", ctypes.c_uint32), ("cell", ctypes.c_double)]
 
 
+_WAYS = {"front": (0, -1, 0), "back": (0, 1, 0), "up": (0, 0, 1), "down": (0, 0, -1), "out": (1, 0, 0), "in": (-1, 0, 0)}
+
+
 class flesh:
-    """Bones, muscles over them and a skin over all of it, from lines of yours; a field as f is, for surface(), carve(), melt(), opening(), one_skin().
-    bones: {name: (line, r)}: points (k, 3) or one, r metres, one or one a point; with {"up": way} r is (across, over): a blade. They show where nothing lies over them.
+    """Bones, muscles over them, fat and a skin over all of it, from lines of yours; a field as f is, for surface(), carve(), melt(), opening(), one_skin().
+    bones: {name: (line, r)}: points (k, 3) or one, r metres, one or one a point; a line alone: r by its length. With {"up": way} r is (across, over): a blade. They show where nothing lies over them.
       lift=.5: not where you drew it but so much of its thickness over what is there before it, a rib, a shoulder blade on the chest.
-    muscles: {name: (line, (across, over))}: from where it begins to where it ends, r half of its belly's width and of its thickness; the tool finds which way is out, lays it over the bones and over
-    those before it in the dict, and leaves the furrow between them. Several lines: its bundles side by side, fanned or not. A third thing is a dict of what is not as usual:
-      belly=(.05, .75) the share of its way that is flesh, all else is tendon; ends=(.5, .25) how wide it still is where it begins and where it ends, shares of r;
-      tight=.5: 0 hangs flat, 1 drawn short and full; lift=.35 how much of its thickness its middle lies over what is under it; lift=None: where you drew it, over nothing (a sinew that stands free);
-      up=: you say which way is out. r by point, (k, 2): every thickness is yours.
-    on: a form of yours they lie on, a chest, a head: a field. fat: metres over the muscles, not over bone; slack: the skin goes straight over what is narrower than a ball of this radius, in a furrow
-    or from a sinew to the bone: .003 lean and bare, .02 thick-skinned, more where a fold hangs; both a number or a function of p (n, 3).
-    hide: how thick the skin is that lies on all of it, metres: what is smaller than that under it is not seen, the large stays as it is. .002 a bare nose, .01 a bear. step: how fine it is worked out. mirror=True: and at -x.
+    on: what is soft and round, {name: (line, r)}, r as of bones or (across, over) a point, halves, z over: a chest, a belly, a tail, flowing into one another; or a field of yours.
+    muscles: {name: line} or (line, (across, over)), halves of its belly, else by its length: from where it begins to where it ends. The tool finds which way is out, lays it over the bones and over those
+    before it in the dict, and leaves the furrow between them. What is not muscle is filled by flesh that suits how thick the body is there: give those that make the outline, the large first.
+      A point of a line is (x, y, z), or a place on a bone: "thigh .1 front", its share from the bone's first point to its last and where on its surface: front back up down out in, some of them or none;
+      for bones thigh_l and thigh_r, or of six legs, it is made for each of them.
+      A sheet, a broad flat muscle: [line it begins on, line it ends on], one number, half its thickness, or none: ["spine .1-.5 up", "arm .3 front"]; lines between them say how it goes.
+      [line, line], (across, over): bundles side by side, fanned or not.
+      A third thing is a dict of what is not as usual: belly=(.05, .75) the share of its way that is flesh, all else is tendon; ends=(.5, .25) how wide it still is where it begins and where it ends, shares
+      of r; tight=.5: 0 hangs flat, 1 drawn short and full; lift=.35 how much of its thickness its middle lies over what is under it; lift=None: where you drew it, over nothing (a sinew that stands
+      free); up=: you say which way is out. r by point, (k, 2): every thickness is yours.
+    fed: 0 starved, 1 as a healthy animal is, 2 fat, or a function of p (n, 3): soft where the body is thick, tight over what is thin. Or by yourself, metres, numbers or functions of p:
+      fat: over the muscles, not over bone; slack: the skin goes straight over what is narrower than a ball of this radius, .003 lean and bare, .02 thick-skinned;
+      hide: how thick the skin is that lies on all of it: what is smaller than that under it is not seen, the large stays as it is (a number).
+    step: how fine it is worked out, .012 for a first look. mirror=True: and at -x.
     o.which(p): names, and how far along: 0 to 1, for colours and hair. o.lines: where each lay down at last."""
-    def __init__(self, bones=None, muscles=None, on=None, fat=.001, slack=.006, hide=0, step=.004, mirror=False):
-        if on is not None and not callable(on):
-            raise Wrong("flesh: on is a field of yours, a function of places", "lambda p: ra.strokes(p, ..)")
+    def __init__(self, bones=None, muscles=None, on=None, fat=None, slack=None, hide=None, step=.004, mirror=False, fed=1):
+        if on is not None and not callable(on) and not isinstance(on, dict):
+            raise Wrong("flesh: on is {name: (line, r)} or a field of yours, a function of places", "lambda p: ra.strokes(p, ..)")
         if not (np.ndim(step) == 0 and 0 < step < 1e6):
             raise Wrong(f"flesh: step is {step!r}, metres, over 0")
         for name, x in (("bones", bones), ("muscles", muscles)):
             if x is not None and not isinstance(x, dict):
                 raise Wrong(f"flesh: {name} is a dict, each by its name", '{"shin": ([(x, y, z), ..], r)}')
-        if not (np.ndim(hide) == 0 and 0 <= hide <= 7 * step):
+        if hide is not None and not (np.ndim(hide) == 0 and 0 <= hide <= 7 * step):
             raise Wrong(f"flesh: hide is {hide!r}, metres, 0 to {7 * step:g} with step={step:g}")
-        self.on, self.fat, self.slack, self.hide, self.step, self.mirror = on, fat, slack, float(hide), float(step), bool(mirror)
-        self.names, self.lines, self._bones, self._over = [], {}, [], []
+        self.fed, self.fat, self.slack, self.hide, self.step, self.mirror = fed, fat, slack, hide, float(step), bool(mirror)
+        self.names, self.lines, self._bones, self._over, self._soft, self._at, self._thick, self.on = [], {}, [], [], [], {}, None, None
+        if isinstance(on, dict):
+            for name, x in on.items():
+                self._keep(self._soft, name, *self._round(name, x))
+            if self._soft:
+                self.on = self._softly
+        else:
+            self.on = on
         for name, x in (bones or {}).items():
             line, r, more = self._said("bone", name, x, ("up", "lift"))
             if len(line) != 1:
                 raise Wrong(f"flesh: bone {name!r} is {len(line)} lines, and it is one", "a name for each")
             self._keep(self._bones, name, *self._bone(name, line[0], r, more))
         for name, x in (muscles or {}).items():
-            line, r, more = self._said("muscle", name, x, ("belly", "ends", "tight", "lift", "up"))
-            new = [self._muscle(name, l, r, more) for l in line]
-            for a in new:
-                self._keep(self._over, name, *a)
+            new = []
+            for end in self._sides(name, x):
+                line, r, more = self._said("muscle", name, x, ("belly", "ends", "tight", "lift", "up"), end)
+                new += [(name + end, a) for a in (self._sheet(name + end, line, r, more) if r is not None and r.ndim == 0 else [self._muscle(name + end, l, r, more) for l in line])]
+            for n, a in new:
+                self._keep(self._over, n, *a)
         if not self._bones and not self._over:
             raise Wrong("flesh: there is no bone and no muscle")
         self._drawn()
 
+    # ---- what was said
+    def _fed(self, p):
+        y = _numbers("flesh", "fed", self.fed(p) if callable(self.fed) else self.fed, np.float32)
+        if y.shape not in ((), (len(p),)) or not ((y >= 0) & (y <= 4)).all():
+            raise Wrong(f"flesh: fed gave {y.shape} for {p.shape} places, and it is 0 starved, 1, 2 fat, one number or one for each place")
+        return np.broadcast_to(y, (len(p),))
+
+    def _round(self, name, x):
+        """A soft thing: its line, radii (k, 3), which way is over."""
+        line, r, more = self._said("soft thing", name, x, ("up",))
+        line, k = line[0], len(line[0])
+        if r is None:
+            raise Wrong(f"flesh: {name!r} of on is (line, r), metres")
+        if r.shape not in ((), (2,), (3,), (k,), (k, 2), (k, 3)) or len(x[0]) != k:
+            raise Wrong(f"flesh: r of {name!r} is {r.shape}, and it is one number, (across, over) or (across, over, under), or that for each of its {k} points")
+        r = r[:, None] if r.shape == (k,) and (k > 3 or k == 1) or r.ndim == 1 and k == r.size else r
+        r = np.broadcast_to(r, (k, r.shape[-1] if r.ndim else 1))
+        r = r[:, [0, 0, 0]] if r.shape[1] == 1 else r[:, [0, 1, 1]] if r.shape[1] == 2 else r
+        r = r * (.86 + .14 * np.minimum(_f64(self._fed(line)), 1))[:, None]
+        if k > 2:
+            line, r = curve(line, max(2.5 * self.step, float(r.min()) * .3), r)
+        up = more.get("up")
+        if up is None:
+            t = np.abs(_f64(line[-1] - line[0]))
+            up = (0, 0, 1) if t[2] <= .8 * np.linalg.norm(t) else (0, -1, 0)
+        return line, np.maximum(r, 1e-6), self._ways(name, line, up)
+
+    def _softly(self, p):
+        r = [float(np.median(r)) for _, r, *_ in self._soft]
+        return strokes(p, [l for l, *_ in self._soft], r=[r for _, r, *_ in self._soft], up=[u for _, _, u, _ in self._soft], melt=[.7 * x for x in r])
+
+    def _sides(self, name, x):
+        """What is to be put behind the names it speaks of: "" where they are bones as they stand, else every ending, _l, _r, that all of them have."""
+        names = set()
+
+        def seek(y):
+            if isinstance(y, str):
+                names.add(self._place(name, y)[0])
+            elif isinstance(y, (tuple, list)):
+                for z in y:
+                    seek(z)
+        seek(x[0] if isinstance(x, tuple) and len(x) in (2, 3) and not isinstance(x[1], str) else x)
+        part = [n for n in names if n not in self._at]
+        if not part:
+            return [""]
+        ends = [[k[len(n):] for k in self._at if k.startswith(n + "_")] for n in part]
+        both = [e for e in ends[0] if all(e in o for o in ends)]
+        if not both:
+            n = next((n for n, e in zip(part, ends) if not e), part[0])
+            raise Wrong(f"flesh: muscle {name!r} is on {n!r}, and there is no such bone", f"one of {', '.join(list(self._at)[:30])}")
+        return both
+
     @staticmethod
-    def _said(what, name, x, may):
-        if not isinstance(x, (tuple, list)) or len(x) not in (2, 3) or len(x) == 3 and not isinstance(x[2], dict):
-            raise Wrong(f"flesh: {what} {name!r} is (line, r) or (line, r, {{..}})")
-        line, r, more = x[0], x[1], x[2] if len(x) == 3 else {}
+    def _place(name, text):
+        m = re.fullmatch(r"\s*(.+?)\s+(\d*\.?\d+)(?:\s*-\s*(\d*\.?\d+))?((?:\s+[a-z]+)*)\s*", text)
+        ways = m.group(4).split() if m else []
+        if not m or not float(m.group(2)) <= 1 or m.group(3) and not float(m.group(3)) <= 1 or any(w not in _WAYS for w in ways):
+            raise Wrong(f"flesh: {name!r}: {text!r} is no place on a bone", '"thigh .1 front": a bone, a share of its way 0 to 1, or from one to another ".1-.5", and front back up down out in')
+        return m.group(1), float(m.group(2)), None if m.group(3) is None else float(m.group(3)), ways
+
+    def _stands(self, name, x, end, side):
+        """Points (k, 3) of what may be a place in words, a point, or a line of them."""
+        if isinstance(x, str):
+            bone, a, b, ways = self._place(name, x)
+            line, r, up = self._at[bone if bone in self._at else bone + end]
+            t = _lengths(line)
+            s = np.array([a]) if b is None else np.linspace(a, b, 9)
+            at = lambda y: np.stack([np.interp(s, t, y[:, i]) for i in range(y.shape[1])], 1)          # noqa: E731
+            o, r, up = at(line), at(r), at(up)
+            if ways:
+                way = np.sum([_f64(_WAYS[w]) * ((side if w in ("out", "in") else 1), 1, 1) for w in ways], 0)
+                if not np.linalg.norm(way) > 1e-9:
+                    raise Wrong(f"flesh: {name!r}: {x!r} is two ways against each other")
+                way = way / np.linalg.norm(way)
+                t = np.stack([np.interp(s, t, y) for y in np.gradient(line, axis=0).T], 1) if len(line) > 1 else np.zeros_like(o)
+                t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-300)
+                w = way - (t @ way)[:, None] * t
+                long = np.linalg.norm(w, axis=1, keepdims=True)
+                w = np.where(long > .3, w / np.maximum(long, 1e-300), way)
+                over = (w * up).sum(1)
+                flat = np.sqrt(np.maximum(1 - over * over, 0))
+                o = o + w * (((flat / r[:, 0]) ** 2 + (over / np.where(over > 0, r[:, 1], r[:, 2])) ** 2) ** -.5)[:, None]
+            return o
+        if isinstance(x, (tuple, list)) and any(isinstance(y, str) for y in x):
+            return np.concatenate([self._stands(name, y, end, side) for y in x])
+        return np.atleast_2d(_numbers("flesh", name, x))
+
+    def _said(self, what, name, x, may, end=""):
+        """(line, r) or (line, r, {..}), or a line alone: its lines, r or None, and the rest."""
+        whole = isinstance(x, tuple) and len(x) in (2, 3) and not isinstance(x[1], str) and (len(x) == 2 or isinstance(x[2], dict)) and not (np.ndim(x[1]) == 1 and len(x[1]) == 3 and np.shape(x[0]) == (3,))
+        if not whole and not isinstance(x, (list, np.ndarray)):
+            raise Wrong(f"flesh: {what} {name!r} is a line, (line, r) or (line, r, {{..}})")
+        line, r, more = (x[0], x[1], x[2] if len(x) == 3 else {}) if whole else (x, None, {})
         if set(more) - set(may):
             raise Wrong(f"flesh: {what} {name!r} has no {sorted(set(more) - set(may))[0]!r}", "one of " + ", ".join(may))
-        many = not isinstance(line, np.ndarray) and len(line) and np.ndim(line[0]) == 2 or isinstance(line, np.ndarray) and line.ndim == 3
-        line = [np.atleast_2d(_numbers("flesh", f"{what} {name!r}", l)) for l in (line if many else [line])]
+        if r is not None:
+            r = _numbers("flesh", f"r of {what} {name!r}", r)
+            if r.ndim > 2 or not r.size or not ((r >= 1e-9) & (r <= 1e6)).all():
+                raise Wrong(f"flesh: r of {what} {name!r} is {r.tolist() if r.size < 9 else r.shape}: metres, over 0")
+        if not isinstance(line, (np.ndarray, list, tuple)) or not len(line):
+            raise Wrong(f"flesh: {what} {name!r} is {line!r}, and it is points (k, 3), metres")
+        x = [self._at[n] for n in sorted({n if n in self._at else n + end for n in self._spoken(name, line)})]
+        mid = sum(float(l[:, 0].mean()) for l, *_ in x)
+        side = -1 if mid < -1e-6 else 1
+        if isinstance(line[0], (int, float, np.number)):
+            line = [line]
+        if isinstance(line, np.ndarray):
+            line, sheet = list(line) if line.ndim == 3 else [line], False
+        else:
+            parts = [self._stands(name, y, end, side) for y in line]
+            sheet = what == "muscle" and (r is None or r.ndim == 0) and any(len(y) > 1 for y in parts)
+            many = sheet or any(len(y) > 1 for y in parts) or not isinstance(line[0], str) and np.ndim(line[0]) == 2
+            line = parts if many else [np.concatenate(parts)]
         for l in line:
-            if l.ndim != 2 or l.shape[1] != 3 or not len(l) or what == "muscle" and len(l) < 2 or not (np.abs(l) <= 1e6).all() or what == "muscle" and not np.ptp(l, axis=0).max() > 1e-9:
+            if l.ndim != 2 or l.shape[1] != 3 or not len(l) or what == "muscle" and len(l) < 2 and not sheet or not (np.abs(l) <= 1e6).all() or what == "muscle" and not sheet and not np.ptp(l, axis=0).max() > 1e-9:
                 raise Wrong(f"flesh: {what} {name!r} is {l.shape}, and it is points (k, 3), metres" + (", two or more" if what == "muscle" else ""))
-        r = _numbers("flesh", f"r of {what} {name!r}", r)
-        if r.ndim > 2 or not r.size or not ((r >= 1e-9) & (r <= 1e6)).all():
-            raise Wrong(f"flesh: r of {what} {name!r} is {r.tolist() if r.size < 9 else r.shape}: metres, over 0")
+        if sheet and len(line) < 2:
+            raise Wrong(f"flesh: muscle {name!r} is a sheet, and has one line", '[the line it begins on, the line it ends on]')
+        if what == "muscle" and not sheet and (r is None or r.ndim == 0):
+            # As large as muscles of that length are.
+            long = float(np.mean([np.linalg.norm(np.diff(l, axis=0), axis=1).sum() for l in line]))
+            thick = [float(np.median(r[:, 0])) for _, r, _ in x]
+            size = .15 * long if not thick else (.15 * long) ** (1 / 3) * (1.45 * float(np.mean(thick))) ** (2 / 3)
+            r = np.array([1, .85]) * size if r is None else np.array([1., .85]) * r
+        if what == "muscle" and sheet and r is None:
+            r = np.array(.045 * float(np.linalg.norm(line[0].mean(0) - line[-1].mean(0))) + 1e-9)
+        if r is not None and what == "muscle":
+            f = np.broadcast_to(_f64(self._fed(np.concatenate(line))), sum(map(len, line))).mean()
+            r = r * (.7 + .3 * f if f < 1 else 1 + .05 * (f - 1))
         return line, r, more
+
+    def _spoken(self, name, x):
+        if isinstance(x, str):
+            return [self._place(name, x)[0]]
+        return [n for y in x for n in self._spoken(name, y)] if isinstance(x, (tuple, list)) else []
+
+    def _sheet(self, name, lines, r, more):
+        """A broad flat muscle from the first line to the last, in strips that lie edge over edge: none of them shows."""
+        (a, b), ends, tight, lift = (more.get(n, d) for n, d in (("belly", (.0, 1)), ("ends", (.35, .35)), ("tight", .3), ("lift", .4)))
+        ends = _numbers("flesh", f"ends of {name!r}", ends)
+        if not (0 <= a < b <= 1 and ends.shape == (2,) and (ends > 0).all() and (ends <= 2).all() and 0 <= tight <= 1 and (lift is None or -1 <= lift <= 2)):
+            raise Wrong(f"flesh: muscle {name!r}: belly is two shares of its way, ends two shares of r, over 0; tight 0 to 1; lift a share of its thickness, or None")
+        r, h = float(r), self.step
+        # As many points on each, the ends of one by the ends of the next they are nearer to.
+        wide = max(float(np.linalg.norm(np.diff(l, axis=0), axis=1).sum()) if len(l) > 1 else 0 for l in lines)
+        n = int(np.clip(np.ceil(wide / max(2 * h, 1.6 * r)), 4, 16))
+        u = np.linspace(0, 1, n)
+        rows = []
+        for l in lines:
+            if len(l) > 1:
+                l = curve(l, max(wide / 60, 1e-6)) if len(l) > 2 else l
+                t = _lengths(l)
+                l = np.stack([np.interp(u, t, l[:, i]) for i in range(3)], 1)
+                if rows and len(rows[-1]) > 1 and np.linalg.norm(rows[-1][0] - l[0]) + np.linalg.norm(rows[-1][-1] - l[-1]) > np.linalg.norm(rows[-1][0] - l[-1]) + np.linalg.norm(rows[-1][-1] - l[0]):
+                    l = l[::-1]
+            rows.append(np.broadcast_to(l, (n, 3)))
+        rows = np.stack(rows)                                               # (along, across, 3)
+        long = float(np.linalg.norm(np.diff(rows, axis=0), axis=2).sum(0).mean())
+        if not long > 1e-9:
+            raise Wrong(f"flesh: muscle {name!r} begins where it ends")
+        k = int(np.clip(np.ceil(long / max(3 * h, 1.5 * r)), 8, 24))
+        v = np.linspace(0, 1, k)
+        x = list(rows.transpose(1, 0, 2))
+        if len(rows) > 2:
+            x = [curve(l, long / 60) if np.linalg.norm(np.diff(l, axis=0), axis=1).min() > 1e-9 else l for l in x]
+        x = np.stack([np.stack([np.interp(v, _lengths(l), l[:, i]) for i in range(3)], 1) for l in x], 1)       # (k, n, 3)
+        s = np.clip((v - a) / (b - a), 0, 1)
+        full = np.sin(np.pi * s) ** (1.1 - .6 * tight)
+        end = ends[0] + (ends[1] - ends[0]) * s
+        # High in its middle and flush with what it lies on at its borders, where it dives under the skin.
+        edge = _soft(np.minimum(u, 1 - u) / .3) * _soft(np.minimum(v / .25, (1 - v) / .35))[:, None]
+        high = r * (1 + (lift or 0)) * (end + np.maximum(1 - end, 0) * full)[:, None] * edge - .8 * r * (1 - edge) ** 2
+        thick = r * (.45 + .55 * np.clip(high / r, 0, 1))
+        up = None
+        if more.get("up") is not None:
+            up = _numbers("flesh", f"up of {name!r}", more["up"])
+            if up.shape != (3,) or not np.linalg.norm(up) > 1e-9:
+                raise Wrong(f"flesh: up of {name!r} is {up.shape}, and it is one way, (3,)")
+            up = up / np.linalg.norm(up)
+        if lift is not None:
+            x = self._spread(x, thick, high, up)
+        # Which way is out: square to the sheet, on the side away from what it lies on.
+        along, across = np.gradient(x, axis=0), np.gradient(x, axis=1)
+        out = np.cross(along, across)
+        size = np.linalg.norm(out, axis=2, keepdims=True)
+        under = self._under(x.reshape(-1, 3), max(h, r))[1].reshape(x.shape) if up is None else np.broadcast_to(up, x.shape)
+        out = np.where(size > 1e-12 * max(wide, long) ** 2, out / np.maximum(size, 1e-300), under)
+        out = out * (-1 if (out * under).sum() < 0 else 1)
+        half = np.maximum(.85 * np.linalg.norm(across, axis=2) * (.3 + .7 * _soft(np.minimum(v, 1 - v) / .15))[:, None], 1e-9)
+        for i in range(n):
+            l, w = x[:, i], np.minimum(half[:, i], 4 * max(wide, 1e-9))
+            e = np.linalg.norm(np.diff(l, axis=0), axis=1)
+            if not e.max() > 1e-9:
+                continue
+            o = out[:, i]
+            if (o[1:] * o[:-1]).sum(1).min() < .5 or e.min() < .2 * e.mean():
+                l, o = self._sound(l, self._ways(name, l, None, o.copy()))
+            yield l, np.c_[np.maximum(w, thick[:, i]), thick[:, i], thick[:, i]], o
+
+    def _spread(self, x, thick, high, up):
+        """A sheet brought out of what is under it, evenly both ways: over a hollow it goes straight."""
+        k, n = x.shape[:2]
+        v = np.minimum(np.arange(k), np.arange(k)[::-1]) / (k - 1)
+        hold = .25 + .75 * _soft(v / .15)[:, None]
+        ease = lambda y, a, m: _rolled(y, a, m, np.mean)                     # noqa: E731
+        m = max(k // 7, 1), max(n // 6, 1)
+        near = 2.5 * float(thick.max())
+        for _ in range(6):
+            d, out = (y.reshape(k, n, *y.shape[1:]) for y in self._under(x.reshape(-1, 3), max(.5 * self.step, .3 * float(thick.max()))))
+            if not np.isfinite(d).all():
+                break
+            push = high - thick - d
+            push = np.where(push < 0, -np.minimum(-push, near) * (hold > .3), push)
+            if np.abs(push).max() < .05 * self.step:
+                break
+            for a in (0, 1):
+                push = _rolled(_rolled(push, a, m[a], np.max), a, m[a], np.min)
+            way = out if up is None else np.broadcast_to(up, x.shape)
+            push = way * push[..., None] * .8
+            for a in (0, 1, 0, 1):
+                push = ease(push, a, m[a])
+            x = x + push
+        return x
 
     def _keep(self, to, name, line, r, up):
         if name not in self.names:
@@ -4291,17 +4528,26 @@ class flesh:
         k = self.names.index(name)
         to.append((line, r, up, k))
         self.lines.setdefault(name, []).append(line)
+        if to is not self._over:
+            self._at[name] = line, r, up
         if self.mirror and np.abs(line[:, 0]).max() > 1e-9:
             to.append((line * [-1, 1, 1], r, up * [-1, 1, 1], k))
 
     def _bone(self, name, line, r, more):
         k, up = len(line), more.get("up")
+        if r is None:
+            # A bone is thicker where it meets the next.
+            long = float(np.linalg.norm(np.diff(line, axis=0), axis=1).sum())
+            if k < 2 or up is not None or not long > 1e-9:
+                raise Wrong(f"flesh: bone {name!r} has no r, metres")
+            line, t = curve(line, long / 12), np.linspace(0, 1, len(curve(line, long / 12)))
+            r, k = long * (.055 + .03 * (2 * t - 1) ** 4), len(line)
         good = r.shape in ((), (1,), (k,)) if up is None else r.shape in ((2,), (k, 2))
         if not good:
             raise Wrong(f"flesh: r of bone {name!r} is {r.shape}, and it is one number or one for each of its {k} points", "{\"up\": way} for (across, over)" if r.ndim == 2 or r.shape == (2,) else None)
         r = np.broadcast_to(r[:, None] if up is None and r.ndim == 1 and k > 1 else r, (k, 2))
-        if k > 1:
-            line, r = curve(line, max(self.step, float(r.min()) * .3), r)
+        if k > 2 or k > 1 and more.get("lift") is not None:
+            line, r = curve(line, max(2 * self.step, float(r.min()) * .3), r)
         u = self._ways(name, line, up)
         if more.get("lift") is not None:
             if not (np.ndim(more["lift"]) == 0 and -1 <= more["lift"] <= 2):
@@ -4381,8 +4627,7 @@ class flesh:
         k = len(line)
         t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
         long, t = t[-1], t / t[-1]
-        hold = np.clip(np.minimum(t, 1 - t) / .12, 0, 1)
-        hold = .35 + .65 * hold * hold * (3 - 2 * hold)
+        hold = 1.4 * _soft(np.minimum(t, 1 - t) / .14) - .4            # its ends go under: no knob where it holds on
         # What hovers comes down by no more than half its width: farther off it was meant to stand free.
         e, left = max(.5 * self.step, .1 * float(r[:, 1].max())), r[:, 0].copy()
         # It bends no shorter than it is wide: over ribs it goes straight on, a sinew straight over a hollow.
@@ -4393,8 +4638,8 @@ class flesh:
             d, out = self._under(line, e)
             if not np.isfinite(d).all():
                 break
-            push = lift * r[:, 1] * hold - d
-            push = np.where(push < 0, -np.minimum(-push, left) * (hold > .36), push)
+            push = np.where(hold > 0, lift, 1) * r[:, 1] * hold - d
+            push = np.where(push < 0, -np.minimum(-push, left) * (hold > -.38), push)
             if np.abs(push).max() < .05 * self.step:
                 break
             # It lies on what stands highest under it and goes straight from there to the next: no hollow shorter than itself draws it in.
@@ -4405,7 +4650,7 @@ class flesh:
                 out = np.stack([np.convolve(x, share, "same") for x in out.T], 1) / many
                 out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), .3)
             push = (up if up is not None else out) * push[:, None] * .8
-            push = np.stack([np.convolve(x, share, "same") for x in push.T], 1) / many * np.clip(np.minimum(t, 1 - t) / .05, .15, 1)[:, None]
+            push = np.stack([np.convolve(x, share, "same") for x in push.T], 1) / many * np.clip(np.minimum(t, 1 - t) / .05, .5, 1)[:, None]
             left = np.maximum(left - np.linalg.norm(push, axis=1) * (d > 0), 0)
             line = line + push
         return line, self._ways(name, line, None, self._under(line, max(2 * e, .5 * float(r[:, 0].max())))[1]) if up is None else up
@@ -4445,7 +4690,11 @@ class flesh:
         if not self._bones and not self._over and self.on is None:
             return np.full(len(p), np.inf), np.zeros((len(p), 3))
         w = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * e
-        d = _f64(self._raw(np.concatenate([p[None], p + w[:, None]]).reshape(-1, 3), False)).reshape(5, -1)
+        # Only what is near is asked.
+        lo, hi = p.min(0), p.max(0)
+        far = .5 * np.linalg.norm(hi - lo) + 4 * e
+        near = [[x for x in of if (np.maximum(np.maximum(x[0].min(0) - hi, lo - x[0].max(0)), 0) < far + x[1].max()).all()] for of in (self._bones, self._over)]
+        d = _f64(self._raw(np.concatenate([p[None], p + w[:, None]]).reshape(-1, 3), False, near=near if any(near) or self.on is not None else None)).reshape(5, -1)
         g = np.tensordot(d[1:].T, w, (1, 0)) / (4 * e * e)
         return d[0], g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), .3)
 
@@ -4461,35 +4710,147 @@ class flesh:
             raise Wrong(f"flesh: {name} gave {y.shape} for {p.shape} places, and it is metres, 0 or more, one number or one for each place")
         return y
 
-    def _raw(self, p, fat=True, parts=False):
+    def _raw(self, p, fat=True, parts=False, near=None):
+        bones, over = near or (self._bones, self._over)
         d = np.full(len(p), np.inf, np.float32)
-        if self._bones:
-            d = self._far(p, self._bones)
-        if self._over:
-            m = self._far(p, self._over)
-            d = np.minimum(d, m - self._by(self.fat, p, "fat") if fat else m)
+        more = (self._by(self.fat, p, "fat") if self.fat is not None else self._usual(p)[0]) if fat else 0
+        if bones:
+            d = self._far(p, bones)
+            if fat and self.fat is None:          # bone is under fat only where there is much of it
+                f = self._fed(p)
+                d = d - .6 * more * (1 - .75 / np.maximum(f, 1) ** 2) * np.minimum(f, 1)
+        if over:
+            d = np.minimum(d, self._far(p, over) - more)
         if self.on is None:
             return (d, d) if parts else d
         o = _numbers("flesh", "on", self.on(p), np.float32)
         if o.shape != d.shape:
             raise Wrong(f"flesh: on gave {o.shape} for {p.shape} places, and it is to be one number each")
+        o = o - more if self._soft and self.fat is None else o
         return (np.minimum(d, o), d) if parts else np.minimum(d, o)
+
+    def _usual(self, p):
+        """Of each place the fat, the ball and how thick the skin is where nobody said: by how thick the body is there, and how well it is fed."""
+        if self._thick is None:
+            return (np.zeros(len(p), np.float32),) * 3
+        g, lo, hi, thick, low, _ = self._thick
+        t, b, fed = self._read(g, lo, thick, np.clip(p, lo + 1.6 * g.cell, hi - 1.6 * g.cell)), self._read(g, lo, low, np.clip(p, lo + 1.6 * g.cell, hi - 1.6 * g.cell)), self._fed(p)
+        return .11 * t * fed ** 1.4 * (1 + .7 * b), np.maximum(self._ball(t, fed), 1.5 * self.step), np.maximum(t * (.03 + .21 * fed), .5 * self.step)
+
+    def _ball(self, t, fed):
+        return np.maximum(t * (.1 + 1.1 * fed) / (1 + 2 * t / self._thick[5]), .04 * np.minimum(fed, 1) * self._thick[5])
+
+    @staticmethod
+    def _read(g, lo, of, p):
+        o = np.zeros(len(p), np.float32)
+        p = np.ascontiguousarray(p)
+        if len(p):
+            lib, threads = _sums()
+            lib.sums_within(ctypes.byref(_At(p.ctypes.data, len(p), 3, p.dtype == np.float64, threads)), ctypes.byref(g), (ctypes.c_double * 3)(*lo), _c(of), _c(o))
+        return o
+
+    def _evened(self, g, x, wide, far):
+        """A grid evened over so many metres, and what that took of the large given back: once more, and twice the first less the second."""
+        of, _ = _sums()
+        a, b, c = np.empty_like(x), np.empty_like(x), np.empty_like(x)
+        wide, far = ctypes.c_double(min(wide / g.cell, 8)), ctypes.c_float(far)
+        of.sums_evened(ctypes.byref(g), _c(x), wide, far, _c(b), _c(a))
+        of.sums_evened(ctypes.byref(g), _c(a), wide, far, _c(b), _c(c))
+        a *= 2
+        a -= c
+        return a
+
+    def _skinned(self, g, f, ball, most):
+        """A skin over what a grid holds, by a ball rolled on it; the first place that is no number, or -1."""
+        of, _ = _sums()
+        of.sums_skin_room.restype = ctypes.c_size_t
+        o, room = np.empty_like(f), np.empty(of.sums_skin_room(ctypes.byref(g), ctypes.c_double(most)) // 4 + 16, np.float32)
+        return o, of.sums_skin(ctypes.byref(g), _c(f), _c(ball), ctypes.c_uint32(1), ctypes.c_double(most), _c(room), _c(o))
+
+    @staticmethod
+    def _deep(g, c):
+        """How thick a body is at each place of a grid."""
+        # Round a ball within it a place is as thick as that; beside it that falls off, twice as fast as it is far.
+        pool = np.pad(3 * np.where(c < .5 * g.cell, np.maximum(.3 * g.cell - c, 0), 0),   # the middle of a limb lies between two of them
+                       [(0, -x % 2) for x in c.shape])
+        t = pool.reshape(pool.shape[0] // 2, 2, pool.shape[1] // 2, 2, pool.shape[2] // 2, 2).max((1, 3, 5))
+        fall = [(i, 2 * 2 * g.cell * np.linalg.norm(i)) for i in np.ndindex(3, 3, 3) for i in [np.array(i) - 1] if i.any()]
+        for _ in range(int(min(np.ceil(t.max() / (4 * g.cell)), 40))):
+            q, was = np.pad(t, 1), t
+            t = t.copy()
+            for i, much in fall:
+                np.maximum(t, q[tuple(slice(1 + a, q.shape[k] - 1 + a) for k, a in enumerate(i))] - much, out=t)
+            if (t == was).all():
+                break
+        t = np.repeat(np.repeat(np.repeat(t, 2, 0), 2, 1), 2, 2)[:c.shape[0], :c.shape[1], :c.shape[2]].astype(np.float32)
+        of, _ = _sums()
+        a, b = np.empty_like(t), np.empty_like(t)
+        of.sums_evened(ctypes.byref(g), _c(t), ctypes.c_double(2.5), ctypes.c_float(1e9), _c(b), _c(a))
+        return np.maximum(a, g.cell / 3)
+
+    def _filled(self, c, lo, h):
+        """From every fourth cell: how thick the body is at each place, where its underside is, and the flesh that fills what lies between the muscles."""
+        n = np.array(c.shape[::-1])
+        g = _Grid((ctypes.c_uint32 * 3)(*map(int, n)), _sums()[1], h)
+        c = np.clip(c, -1e6, 1e6).astype(np.float32)
+        # A hollow that nothing wide leads into, a chest between its ribs, is full.
+        wide = min(max([1.3 * h, *(float(np.median(r)) for _, r, *_ in self._bones)]), 6 * h)
+        o, bad = self._skinned(g, c - np.float32(.9 * h), np.full(c.shape, wide, np.float32), wide)
+        if bad >= 0:
+            return None
+        free, out = o > 0, np.zeros(o.shape, bool)
+        for k in range(3):
+            for e in (0, -1):
+                out[(slice(None),) * k + (e,)] = free[(slice(None),) * k + (e,)]
+        for _ in range(40):
+            was = out.sum()
+            for k in range(3):
+                a, b = np.moveaxis(out, k, 0), np.moveaxis(free, k, 0)
+                for i in range(1, len(a)):
+                    a[i] |= a[i - 1] & b[i]
+                for i in range(len(a) - 2, -1, -1):
+                    a[i] |= a[i + 1] & b[i]
+            if out.sum() == was:
+                break
+        if not (out | ~free).all():
+            c = np.where(free & ~out, np.minimum(-c, -.3 * h), c).astype(np.float32)
+        t = self._deep(g, c)
+        fed = self._fed((lo + h * np.stack(np.meshgrid(*map(np.arange, c.shape), indexing="ij")[::-1], -1)).reshape(-1, 3)).reshape(c.shape) if callable(self.fed) else self._fed(np.zeros((1, 3)))[0]
+        ball = np.minimum(t * (.45 + .55 * np.minimum(fed, 1.5)), 10 * h).astype(np.float32)
+        o, bad = self._skinned(g, c, ball, float(ball.max()) * 1.001)
+        if bad >= 0:
+            return None
+        # A limb is as thick as all its muscles together.
+        t = np.maximum(t, self._deep(g, o))
+        a = self._evened(g, o, 1.5 * h, 1e6)
+        up = np.gradient(a, h, axis=0)
+        low = np.clip(-up, 0, 1).astype(np.float32)
+        # Thin limbs are no more than a cell or two here: they are left as the lines say.
+        deep = t * np.maximum(.17 - .155 * fed, .005) + h * np.clip(1.5 - t / (2 * h), 0, 1)
+        self._thick = g, lo, lo + h * (n - 1), np.ascontiguousarray(t), np.ascontiguousarray(low), float(t.max())
+        return np.ascontiguousarray((a + deep).astype(np.float32))
 
     def _drawn(self):
         """All of it on a grid, and the skin over it."""
-        h, all_ = self.step, self._bones + self._over
+        h, all_, free = self.step, self._bones + self._over + self._soft, self.slack is None
         lo = np.min([(l - r.max(1)[:, None]).min(0) for l, r, *_ in all_], 0)
         hi = np.max([(l + r.max(1)[:, None]).max(0) for l, r, *_ in all_], 0)
-        most = float(self._by(self.slack, np.concatenate([l for l, *_ in all_]), "slack").max())
-        if callable(self.slack):
-            # It may be wider between the lines than on them.
-            e = np.stack(np.meshgrid(*(np.linspace(a, b, 24) for a, b in zip(lo, hi)), indexing="ij"), -1).reshape(-1, 3)
-            most = max(most, float(self._by(self.slack, e, "slack").max()))
-        most *= 1.1
-        if most > 24 * h:
-            raise Wrong(f"flesh: slack is {most / 1.1:.3g} m, and with step={h:g} it is {24 * h / 1.1:.3g} at most", f"step={most / 20:.2g}")
-        thick = float(self._by(self.fat, np.concatenate([l for l, *_ in all_]), "fat").max())
-        lo, hi = lo - thick - 3 * most - 8 * h, hi + thick + 3 * most + 8 * h
+        p = np.concatenate([l for l, *_ in all_])
+        far = float(np.max([r.max() for _, r, *_ in all_]))
+        most = 0
+        if not free:
+            most = float(self._by(self.slack, p, "slack").max())
+            if callable(self.slack):
+                # It may be wider between the lines than on them.
+                e = np.stack(np.meshgrid(*(np.linspace(a, b, 24) for a, b in zip(lo, hi)), indexing="ij"), -1).reshape(-1, 3)
+                most = max(most, float(self._by(self.slack, e, "slack").max()))
+            most *= 1.1
+            if most > 24 * h:
+                raise Wrong(f"flesh: slack is {most / 1.1:.3g} m, and with step={h:g} it is {24 * h / 1.1:.3g} at most", f"step={most / 20:.2g}")
+        fed = self._fed(p)
+        thick = float(self._by(self.fat, p, "fat").max()) if self.fat is not None else .11 * 1.8 * far * float(fed.max()) ** 1.4
+        room = thick + (3 * most + 8 * h if not free else max(.35 * far * float(fed.max()), 8 * h) + 8 * h)
+        lo, hi = lo - room, hi + room
         n = np.ceil((hi - lo) / h / 4).astype(np.int64) * 4 + 1
         if np.prod(n.astype(float)) > 9e7:
             raise Wrong(f"flesh: step={h:g} makes {np.prod(n.astype(float)):.3g} cells of {(hi - lo).round(2).tolist()} m, and 9e7 can be", f"step={h * (np.prod(n.astype(float)) / 6e7) ** (1 / 3):.2g}, or a part of the body by itself, and ra.melt or one_skin()")
@@ -4497,11 +4858,20 @@ class flesh:
         k = (n - 1) // 4 + 1
         axes = [lo[i] + 4 * h * np.arange(k[i]) for i in range(3)]
         z, y, x = np.meshgrid(*axes[::-1], indexing="ij")
-        c = low = high = self._raw(np.stack([x, y, z], -1).reshape(-1, 3)).reshape(z.shape)
+        c = self._raw(np.stack([x, y, z], -1).reshape(-1, 3)).reshape(z.shape)
+        fill = self._filled(c, lo, 4 * h) if free or self.hide is None or self.fat is None else None
+        if fill is not None:
+            c = np.minimum(c - thick, fill)
+            if free:
+                most = min(max(float(self._ball(self._thick[3], float(fed.max())).max()), 1.5 * h), 23 * h)
+        low = high = c
         for a in range(3):
             i, j = (tuple(s if b == a else slice(None) for b in range(3)) for s in (slice(None, -1), slice(1, None)))
             low, high = np.minimum(low[i], low[j]), np.maximum(high[i], high[j])
-        need = (low < 1.3 * (6.5 * h + most)) & (high > -1.3 * 5.5 * h)
+        near = np.clip(1.15 * self._ball(self._thick[3], float(fed.max())), 1.5 * h, most) if free and fill is not None else np.full(c.shape, most)
+        for a in range(3):
+            near = np.maximum(near[tuple(slice(None, -1) if b == a else slice(None) for b in range(3))], near[tuple(slice(1, None) if b == a else slice(None) for b in range(3))])
+        need = (low < 1.3 * (6.5 * h + near)) & (high > -1.3 * 5.5 * h - thick)
         f = np.repeat(np.repeat(np.repeat(c, 4, 0), 4, 1), 4, 2)[:n[2], :n[1], :n[0]].astype(np.float32)
         ball = np.zeros(f.shape, np.float32)
         on = np.nonzero(need)
@@ -4511,28 +4881,47 @@ class flesh:
             at = (many[i:i + (1 << 15), None] + q).reshape(-1, 3)
             p = lo + h * at
             to = at[:, 2], at[:, 1], at[:, 0]
-            f[to], m = self._raw(p, True, True)
+            d, m = self._raw(p, True, True)
+            if fill is not None:
+                d = np.minimum(d, self._read(self._thick[0], lo, fill, np.clip(p, lo + 6.4 * h, self._thick[2] - 6.4 * h)))
+            f[to] = d
+            b = self._usual(p)[1] if free else self._by(self.slack, p, "slack")
             # A form of yours far from all flesh keeps its own hollows: a mouth, an ear.
-            b = self._by(self.slack, p, "slack")
-            s = np.clip((m - b) / np.maximum(2 * b, 1e-9), 0, 1) if self.on else 0
+            s = np.clip((m - b) / np.maximum(2 * b, 1e-9), 0, 1) if self.on and not self._soft else 0
             ball[to] = np.minimum(b * (1 - s * s * (3 - 2 * s)), most)
-        g = _Grid((ctypes.c_uint32 * 3)(*map(int, n)), 0, h)
-        of, g.threads = _sums()
-        of.sums_skin_room.restype = ctypes.c_size_t
-        o, room = np.empty_like(f), np.empty(of.sums_skin_room(ctypes.byref(g), ctypes.c_double(most)) // 4 + 16, np.float32)
-        bad = of.sums_skin(ctypes.byref(g), _c(f), _c(ball), ctypes.c_uint32(1), ctypes.c_double(most), _c(room), _c(o))
+        g, hi_ = _Grid((ctypes.c_uint32 * 3)(*map(int, n)), _sums()[1], h), lo + h * (n - 1)
+        small = 6.5 * h if free and most > 8 * h else most
+        o, bad = self._skinned(g, f, np.minimum(ball, small) if small < most else ball, small)
+        if bad < 0 and small < most:
+            # Over what is wider it is laid from every second cell.
+            wide = _Grid((ctypes.c_uint32 * 3)(*((n + 1) // 2).tolist()), g.threads, 2 * h)
+            x, bad = self._skinned(wide, np.ascontiguousarray(f[::2, ::2, ::2]), np.ascontiguousarray(ball[::2, ::2, ::2]), most)
+            i = np.nonzero((ball > small) & (o > -4 * h) & (o < most + 4 * h))
+            o[i] = np.minimum(o[i], self._read(wide, lo, x, np.clip(lo + h * np.stack(i[::-1], 1), lo + 3.2 * h, hi_ - 3.2 * h)))
         if bad >= 0:
             i = np.unravel_index(bad, f.shape)
             raise Wrong(f"flesh: what you gave is no number, or too large, at {(lo + h * np.array(i[::-1])).round(4).tolist()}")
-        if self.hide > .3 * h:
-            # Evened, and what that took of the large given back: once more, and twice the first less the second.
-            wide, far = ctypes.c_double(self.hide / h), ctypes.c_float(5 * self.hide)
-            a, b = np.empty_like(f), ball
-            of.sums_evened(ctypes.byref(g), _c(o), wide, far, _c(b), _c(a))
-            of.sums_evened(ctypes.byref(g), _c(a), wide, far, _c(b), _c(f))
-            a *= 2
-            a -= f
-            np.copyto(o, a, where=np.abs(o) < 3 * self.hide)
+        del ball, f
+        if self.hide is not None:
+            if self.hide > .3 * h:
+                np.copyto(o, self._evened(g, o, self.hide, 5 * self.hide), where=np.abs(o) < 3 * self.hide)
+        elif fill is not None:
+            # As thick as the body is there: evened by three, and between them by the share.
+            near = np.nonzero(np.abs(o) < 8 * h)
+            at = lo + h * np.stack(near[::-1], 1)
+            want = self._usual(at)[2]
+            top = min(float(want.max(initial=0)), 15 * h)
+            if top > .3 * h:
+                levels = [0, *np.geomspace(max(.4 * h, .2 * top), top, 3)] if top > .8 * h else [0, top]
+                was = y = o[near]
+                # What is evened widely is so from every second cell.
+                half = np.ascontiguousarray(o[::2, ::2, ::2])
+                wide = _Grid((ctypes.c_uint32 * 3)(*half.shape[::-1]), g.threads, 2 * h)
+                for a, b in zip(levels, levels[1:]):
+                    x = self._read(wide, lo, self._evened(wide, half, b, 5 * b), np.clip(at, lo + 3.2 * h, hi_ - 3.2 * h)) if b > 3 * h else self._evened(g, o, b, 5 * max(b, h))[near]
+                    y = np.where(want > a, was + (x - was) * np.clip((want - a) / (b - a), 0, 1), y)
+                    was = x
+                o[near] = y
         self._g, self._lo, self._hi, self._f = g, lo, lo + h * (n - 1), o
         self.lo, self.hi = lo + 2 * h, self._hi - 2 * h
 

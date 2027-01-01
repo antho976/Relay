@@ -1024,28 +1024,49 @@ static size_t held_at(size_t at, size_t i, uint32_t reach, uint32_t many) { cons
 static void skin_lot(void *of, size_t from, size_t to, uint32_t who) {
     Drawing *s = of;
     const SumsGrid *g = s->g;
-    const size_t nx = g->many[0], ny = g->many[1], nz = g->many[2], bx = (nx + BLOCK - 1) / BLOCK, by = (ny + BLOCK - 1) / BLOCK, w = BLOCK + 2 * (size_t)s->reach, all = w * w * w;
+    const size_t nx = g->many[0], ny = g->many[1], nz = g->many[2], bx = (nx + BLOCK - 1) / BLOCK, by = (ny + BLOCK - 1) / BLOCK;
     (void)to;
     const size_t me = from / LOT, ox = me % bx * BLOCK, oy = me / bx % by * BLOCK, oz = me / bx / by * BLOCK;
-    float *in = s->room + (size_t)who * all * HELD, *far = in + all, *ball = far + all;
-    const Ways o = {ball + all, ball + 2 * all, ball + 3 * all, ball + 4 * all, in, w};
     const float one = (float)(1. / g->cell);
+    const size_t ex = nx - ox < BLOCK ? nx - ox : BLOCK, ey = ny - oy < BLOCK ? ny - oy : BLOCK, ez = nz - oz < BLOCK ? nz - oz : BLOCK;
+    // As much round it as the largest ball there reaches, and no more: a thin limb beside a broad trunk asks for little.
+    float large = 0.f;
+    for (size_t k = oz > s->reach ? oz - s->reach : 0; s->each && k < nz && k < oz + BLOCK + s->reach; k++) for (size_t j = oy > s->reach ? oy - s->reach : 0; j < ny && j < oy + BLOCK + s->reach; j++)
+        for (size_t i = ox > s->reach ? ox - s->reach : 0, p = (k * ny + j) * nx; i < nx && i < ox + BLOCK + s->reach; i++) {
+            const float b = s->ball[p + i] * one;
+            if (!(b >= 0.f && b <= (float)SUMS_BALL)) { is_bad(&s->bad, p + i); return; }
+            large = most(large, b);
+        }
+    const uint32_t reach = s->each ? (uint32_t)least(ceilf(large) + 3.f, (float)s->reach) : s->reach;
+    const size_t w = BLOCK + 2 * (size_t)reach, all = w * w * w, room = BLOCK + 2 * (size_t)s->reach;
+    // Nothing is filled up deep within, nor farther off than a ball reaches.
+    float low = 1e9f, high = -1e9f;
+    for (size_t k = 0; k < ez; k++) for (size_t j = 0; j < ey; j++) for (size_t i = 0, p = ((oz + k) * ny + oy + j) * nx + ox; i < ex; i++) {
+        const float a = s->in[p + i] * one;
+        if (!(fabsf(s->in[p + i]) <= (float)SUMS_FAR)) { is_bad(&s->bad, p + i); return; }
+        low = least(low, a); high = most(high, a);
+    }
+    if (high < -3.f || low > 2.f * (float)reach) {
+        for (size_t k = 0; k < ez; k++) for (size_t j = 0; j < ey; j++) { const size_t p = ((oz + k) * ny + oy + j) * nx + ox; memcpy(s->out + p, s->in + p, ex * sizeof(float)); }
+        return;
+    }
+    float *in = s->room + (size_t)who * room * room * room * HELD, *far = in + all, *ball = far + all;
+    const Ways o = {ball + all, ball + 2 * all, ball + 3 * all, ball + 4 * all, in, w};
     bool inside = false;
     for (size_t k = 0, c = 0; k < w; k++) for (size_t j = 0; j < w; j++) {
-        const size_t row = (held_at(oz, k, s->reach, g->many[2]) * ny + held_at(oy, j, s->reach, g->many[1])) * nx;
+        const size_t row = (held_at(oz, k, reach, g->many[2]) * ny + held_at(oy, j, reach, g->many[1])) * nx;
         for (size_t i = 0; i < w; i++, c++) {
-            const size_t p = row + held_at(ox, i, s->reach, g->many[0]);
+            const size_t p = row + held_at(ox, i, reach, g->many[0]);
             const float a = s->in[p], b = s->ball[s->each ? p : 0] * one;
             if (!(fabsf(a) <= (float)SUMS_FAR) || !(b >= 0.f && b <= (float)SUMS_BALL)) { is_bad(&s->bad, p); return; }
             in[c] = a * one; ball[c] = b; inside |= a < 0.f;
         }
     }
-    const size_t ex = nx - ox < BLOCK ? nx - ox : BLOCK, ey = ny - oy < BLOCK ? ny - oy : BLOCK, ez = nz - oz < BLOCK ? nz - oz : BLOCK;
     if (inside) {
         ways_begin(&o, false);
         ways_go(&o);
         // Out of it as far as the ball is wide. What lies farther off than the block knows of may have a nearer one beyond it: there what was given stays.
-        const float most_ = (float)s->reach;
+        const float most_ = (float)reach;
         for (size_t c = 0; c < all; c++) { const float d = ways_far(&o, c, most_); far[c] = in[c] < 0.f ? in[c] : d < most_ ? d : most(in[c], most_); }
         for (size_t c = 0; c < all; c++) { in[c] = far[c] - ball[c]; if (in[c] == 0.f) in[c] = 1e-6f; }
         ways_begin(&o, true);
@@ -1064,11 +1085,11 @@ static void skin_lot(void *of, size_t from, size_t to, uint32_t who) {
         }
     }
     for (size_t k = 0; k < ez; k++) for (size_t j = 0; j < ey; j++) for (size_t i = 0; i < ex; i++) {
-        const size_t c = ((k + s->reach) * w + j + s->reach) * w + i + s->reach, p = ((oz + k) * ny + oy + j) * nx + ox + i;
+        const size_t c = ((k + reach) * w + j + reach) * w + i + reach, p = ((oz + k) * ny + oy + j) * nx + ox + i;
         float a = inside ? far[c] : in[c];
         if (inside && in[c] < 0.f && ball[c] > 0.f) {
             // What is filled up; the last tenth of a cell of it is how finely a grid can tell, and is none.
-            const float h = a - (ball[c] - ways_far(&o, c, (float)s->reach + ball[c])), t = least(most((h - .1f) * 2.5f, 0.f), 1.f);
+            const float h = a - (ball[c] - ways_far(&o, c, (float)reach + ball[c])), t = least(most((h - .1f) * 2.5f, 0.f), 1.f);
             a -= h * t * t * (3.f - 2.f * t);
         }
         s->out[p] = a * (float)g->cell;
