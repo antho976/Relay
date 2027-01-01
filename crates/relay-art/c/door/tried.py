@@ -413,6 +413,8 @@ two_ = ball(100, (.1, .1, .1)) + ball(100, (.05, .05, .05), at=(.25, 0, .05))
 o_ = two_.taut([(-.08, 0, .06), (.29, 0, .08)], wide=.02, deep=0)
 mid_ = (o_.p[:, 0] > .09) & (o_.p[:, 0] < .2)
 told("it hangs straight over a hollow and rests on both sides", o_.off[mid_].max() > .02 and o_.press[mid_].max() < 2 and (o_.off < .001).sum() > 5 and len(o_.into) == len(two_.v), f"{o_.off[mid_].max():.3f} {o_.press[mid_].max():.2f} {(o_.off < .001).sum()}")
+thin_ = {r: ra.cords(np.c_[np.linspace(0, .2, 9), np.zeros((9, 2))], r).mesh() for r in (.0005, .002, .02)}
+told("a thin cord is shaded round as a thick one is, none of its sides as an edge", all(len(np.unique((x.uv[..., 0] * 1e6).round())) > 8 for x in thin_.values()), str({r: len(np.unique((x.uv[..., 0] * 1e6).round())) for r, x in thin_.items()}))
 # An open sheet over the ball that looks in bears a strap as one that looks out does; torn into triangles that look either way it is told.
 small_ = ball(48, (.1, .1, .1))
 cap_ = ra.Mesh(small_.v * 1.03, small_.f[(small_.v[small_.f][:, :, 2] > .03).all(1)], mat="Cap")
@@ -2401,6 +2403,6 @@ for r_ in (.004, .012, .02):
 
 # A cord has the more sides the thicker it is.
 many_ = [int((np.abs(ra.cords([(0, 0, 0), (.3, 0, 0)], r_, pin=[0, -1]).mesh().v[:, 0]) < .1 * r_).sum()) for r_ in (.002, .006, .02)]
-told("a thick cord has more sides", many_ == [6, 10, 16], many_)
+told("a thick cord has more sides", many_ == [8, 10, 16], many_)
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

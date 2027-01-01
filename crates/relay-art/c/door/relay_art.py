@@ -5704,12 +5704,12 @@ class _Cords:
 
     def mesh(self, sides=None, mat="Cord"):
         """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight.
-        sides: how many round it, by itself so many that no corner shows at half a metre, 6 to 16. Twisted strands: ra.solid.rope(line, r) along its line."""
+        sides: how many round it, by itself so many that no corner shows at half a metre, 8 to 16 (fewer are shaded as edges). Twisted strands: ra.solid.rope(line, r) along its line."""
         V, F, U, N = [], [], [], []
         many = 0
         for p, out, side, along, r, wide in zip(self._p, self._out, self._side, self._along, self.r, self.wide):
             near = np.clip(.0003, .02 * r, .06 * r)                  # metres it may be off: half a pixel of a screen half a metre away
-            round_ = sides or int(np.clip(np.ceil(np.pi / np.arccos(1 - min(.0003 / r, .15))), 6, 16))
+            round_ = sides or int(np.clip(np.ceil(np.pi / np.arccos(1 - min(.0003 / r, .15))), 8, 16))
             loop = np.linalg.norm(p[0] - p[-1]) < 1.5 * max(along[-1] / (len(p) - 1), 1e-12) and along[-1] > 8 * r
             keep = [0]
             while keep[-1] < len(p) - 1:
