@@ -1,9 +1,9 @@
 For a mesh of your own with bones (art_spec("bones")), your arrays: b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees, "move": .., "fps": 30, "loop": True}})
   or made here, on its own bones: f = Figure("SK_X"); f.base("boned.glb", bones=False); f.done(); f.clip("Walk", loop=True).walk(.6): legs, tail, poses in words: art_spec("keys")
   Any .glb: art_view("x.glb", clip="Walk", time=.4) painted; art_film("x.glb", clip="Walk") a strip; art_rig("x.glb", clip="Walk") feet that slide, joints, the loop, ground speed
-c = f.clip(name, seconds, fps=30 (1 to 240), loop=False)  with no seconds it is as long as the walk or clip it starts with; to 600.
+c = f.clip(name, seconds, fps=30, loop=False)  with no seconds it is as long as the walk or clip it starts with.
 In the order written, each on what is there so far. start=, end=, fade= seconds.
-Blows, idles, jumps, falls, gestures, faces, hands that take things: art_spec("acting"). A player's whole set: moves. Stairs, ladders, swimming, flying: moving.
+Blows, idles, falls, gestures, faces, hands that take things: art_spec("acting"). A player's set: moves. Stairs, climbing, swimming, flying: moving.
 ```
 d = Figure("SK_Door")
 d.bone("root")
@@ -39,7 +39,7 @@ c.keys(bone, [(t, rot), (t, rot, "stop")], add, both)  c.pose(t, {bone: rot, ...
   ease: smooth through, stop (settles), linear, hold, in, out. add=True: on top of what the clip does
 c.walk(speed, cycles=1, travel=False, turn=, path=, start=, stop=, style=, stance=)  walk or run on two or four legs, m/s, on the spot; travel=True goes over the ground.
   turn=60: a curve, degrees to its left in the whole clip. path=[(0, -2), (2, -4)]: through these points
-c.turn(90, stand="Idle")  on the spot in steps, to its left (to 720)
+c.turn(90, stand="Idle")  on the spot in steps, to its left
 c.reach(bone, to, pole, start, end, fade=.15, palm="up"|"down"|"in"|"front")  a hand or foot at a place, or along [(t, place), ...]; the elbow or knee points at pole. A place
   may be a bone. Out of reach is a finding, not a stretch. body=True: the rest helps
 c.aim("head", place, start, end, fade=.25, most=70)  its front turned there, most degrees
@@ -49,27 +49,27 @@ c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)  what stan
 c.touch(parts, start, end, fade=.25)  all that rests on the floor or the scene put ON it
 c.use("art/in/run.fbx", clip="Run", map={theirs: ours}, feet=True)  another body's clip; c.use(clip="Open"): one of its own
 c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)  an earlier clip on those bones and below
-c.spring("tail_01", stiff=150 (1 to 5000), damp=8 (0 to 200), heavy=0)  it and what hangs on it follow late: tails, ears, straps
-c.loop(blend=.25)  c.speed(1.5) (.02 to 50)  c.trim(a, b)  c.reverse()  c.mirror()
+c.spring("tail_01", stiff=150, damp=8, heavy=0)  it and what hangs on it follow late: tails, ears, straps
+c.loop(blend=.25)  c.speed(1.5)  c.trim(a, b)  c.reverse()  c.mirror()
 c.root_motion()  the pelvis' way given to the root  c.in_place() takes it out  turn=True on either: the way it faces too
 art_build measures every clip and says what fails, when and at which bone. art_film(path, figure, clip, views=["front", "side"], trails=["hand_r"], between=[a, b])
 More: art_spec("clips more"): a gait's numbers, hills, the ways to sit, kneel and crawl, motion capture cleaned, what a clip must keep, numbers of a clip
 c.walk(.., legs={foot: when, 0..1})  the rest as body and speed need, or
-  stand= share of a cycle a foot is down (.1 to .95), lift= of a foot (.05 a walk, .2 a run, to .6), bob= sway= of the hips, crouch=0: metres; twist= swing=
+  stand= share of a cycle a foot is down, lift= of a foot (.05 a walk, .2 a run), bob= sway= of the hips, crouch=0: metres; twist= swing=
   lean= degrees; narrow=.75 how far apart the feet go, of the hips' width
   style= stance= way= kg=: art_spec("acting"). Two mix: .blend("Walk", "Drunk", .5)
   start="Idle", stop="Idle": from and to how that clip begins (True: just standing)
   slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it
 c.reach(.., rot | palm, fingers= those, "out"|"back" (else as the forearm comes), chain=2 bones)
 c.go(..)  "kneel" (knees=1: on one), "heels"
-  (back on them), "sit" (on what scene() has a step or two behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
+  (back on them), "sit" (on what scene() has behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
   "belly" (speed=.3, cycles=2), "lie" (back=True: on its back), "stand". With loop=True and
   "crawl" or "belly" last: only the crawling, on its spot. hands=False: they hang. seconds=, hold=0 (how long it stays), knee="r" (down first, up last), start="Idle". It goes on from a walk that stops: w.walk(1.2, path=[(0, -2)], stop=True); w.go("kneel")
 c.touch: for motion brought in: after c.use(..., feet=False) and c.clean(). c.touch(["hands"], start=1, end=3) names what rests when: feet knees hands elbows seat back head, or hand_l
 c.expect("hand_r", near="grip_r", within=.03, start, end)  a miss is a finding;
   or still=True, above=z, below=z
 c.use(): art_spec("bought")
-c.clean(jitter=1 (0 to 10), pops=True, feet=True, loop, drift=False, thin)  motion capture put right, on its own body, or right after c.use(..., feet=False).
+c.clean(jitter=1, pops=True, feet=True, loop, drift=False, thin)  motion capture put right, on its own body, or right after c.use(..., feet=False).
   loop=(.8, 1.4): the best loop so many seconds long, on the spot; drift=True: a wander taken out; thin=.001: fewer keys, m
 art_film: frames or times, follow for clips that travel, paint="weights", out="x.png"
 art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": "hand_r", "b": "handle", "within": .02,

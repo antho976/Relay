@@ -11,7 +11,7 @@ A SET  f.done(), then f.moves()  by what forge.hold() put in its hands: hands, s
   turn    Turn_L90 _R90 _L180 _R180           crouch  Crouch_Idle _Walk (eight ways) _Turn_.. _Down _Up
   jump climb swim hurt dead  Jump_Start, Roll_F, Ladder_Up, Hang, Vault, Swim, Hit_F, Dead_B .. (climb and swim with something in its hands only where only= asks)
   fight   by hand or blade: Attack_1 .. 4, Kick, Block, Equip, Holster; a gun: Aim, Aim_Walk (eight ways), Aim_C .. Aim_LD (where it looks), Fire, Reload, Inspect, Melee; a bow: Aim, Fire
-  Some hundred clips are 4 MB and a minute; the manifest names them.
+  Some hundred clips are 4 MB and a minute.
   Loops stay on their spot, the rest moves the root; root=True: walks too.
 ARMS ALONE  f.human(without="body"): the same call, seen through its own eyes,
   with a bone `camera` that has recoil and sway. first=True: that for a whole body too

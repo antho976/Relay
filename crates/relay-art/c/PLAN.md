@@ -547,6 +547,11 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Not told: grain along horn. Cow horn, hooves and pangolin scales do have ribs along; a measure of streaks would call a true one wrong.
 - Light under a surface (`soft=`): render and Unreal (profile SSP_) had it, `view` and `look` not, and `read` lost it: review/see.c, `under`, a ray towards the main lamp, 0.1 to 0.2 s a picture. view/lit.c
   (recipes) does not have it. Blender's importer does not read it: pictures by phase2/kit/shoot.py show such a file opaque.
+- Nine monsters judged with "little muscle and bone under the coat, legs smooth heavy tubes". Their makers did write muscles: capsules with one radius, melted into their neighbours (melt .012 to .035) and the
+  whole melted again (.024 to .055), round a core as thick as the limb. A melt fills the furrow between two muscles and swells where they cross; no belly, no tendon, nothing lies on what is under it. Hence
+  `ra.flesh`: union by the least (nothing swells), muscles laid one over another (`_laid`: pushed out of what is there, the push evened over their own width), and the skin over all by a ball rolled on it
+  (sums_skin, a closing by true distance): hollow where two are near, left alone where they stand out. sums_evened is twice a mean less the mean of the mean, so a limb is not thinned.
+  A cell's nearest place is found by rows, columns and then twice by all 26 round it: to .15 cell where the skin is smooth, .6 in the crease midway between two things.
 - An opening measured how far a place is from its edges on its own sheet only: a snout or brow before the lids counted as lid and was cut, square where its reach ended. Now by depth too (`_flat`, `_edge`);
   12 heads by dice in tried.py. A fold on fewer than two cells comes out in notches: `surface` says which and what cell. The field itself is smooth there.
 - Moves are shape keys on the finished mesh: `opening.to` (lids round their ball, a jaw about its hinge), `Mesh.pulled` (skin drawn at lines, the rest an elastic sheet held to the bone by `hold`, folds where it is

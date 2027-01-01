@@ -1225,6 +1225,34 @@ two_ = claw_ + ra.Mesh(claw_.v + (0, 0, .1), claw_.f)
 told("a claw that does not come to the skin is told", "1 of 2 parts do not come to the skin" in str(two_.grown(toe_).told) and not g_.told, str(g_.told))
 bend = ra.curve([(0, 0), (1, 0), (1, 0), (1, 1)], .1, [0, 1, 1, 2])
 told("a smooth line, bent where a point stands twice", np.abs(bend[0] - [1, 0]).sum(1).min() < 1e-12 and np.abs(bend[0][:10, 1]).max() < 1e-9 and abs(bend[1].max() - 2) < 1e-12 and len(bend[0]) == len(bend[1]) > 19, bend)
+# Bones, muscles and a skin: a belly lies over its bone with its tendon thin behind it; a sinew that stands free is skinned to the bone with a hollow between; what is large stays as large under a thick hide.
+shin_ = {"shin": ([(0, 0, 0), (0, 0, .4)], .02)}
+calf_ = {"calf": ([(0, .01, .4), (0, .012, .2), (0, .02, 0)], (.03, .025))}
+leg_ = ra.flesh(shin_, calf_, fat=0, slack=.006, step=.004)
+back_ = lambda f, z, y=np.linspace(0, .1, 2001): float(y[np.nonzero(f(np.stack([0 * y, y, 0 * y + z], 1)) < 0)[0].max()])        # noqa: E731
+told("a muscle lies on its bone, belly and tendon", back_(leg_, .25) > .045 and back_(leg_, .03) < .034 and abs(back_(lambda p: leg_(p * [1, -1, 1]), .2) - .02) < .0012, f"{back_(leg_, .25):.4f} {back_(leg_, .03):.4f} {back_(lambda p: leg_(p * [1, -1, 1]), .2):.4f}")
+sinew_ = {"heel": ([(0, .05, 0), (0, .05, .4)], (.006, .006), {"lift": None, "belly": (0, .01), "ends": (1, 1)})}
+free_, skinned_ = (ra.flesh(shin_, sinew_, fat=0, slack=x, step=.003) for x in (.002, .03))
+mid_ = np.float32([[0, .032, .2], [.0055, .032, .2], [0, .032, .1]])
+told("a sinew is free, or its skin goes over to the bone", (free_(mid_) > .005).all() and skinned_(mid_[:1])[0] < 0 and skinned_(np.float32([[.016, .034, .2]]))[0] > 0, f"{free_(mid_)} {skinned_(mid_)}")
+thick_ = ra.flesh(shin_, calf_, fat=0, slack=.006, hide=.008, step=.004)
+told("under a thick hide the large stays", abs(back_(thick_, .25) - back_(leg_, .25)) < .0015 and abs(back_(lambda p: thick_(p * [1, -1, 1]), .2) - .02) < .0015, f"{back_(thick_, .25):.4f}")
+two_ = ra.flesh(shin_ and {"shin": ([(.05, 0, 0), (.05, 0, .4)], .02)}, {"calf": ([(.05, .01, .4), (.05, .012, .2), (.05, .02, 0)], (.03, .025))}, mirror=True, step=.005)
+q_ = np.random.default_rng(1).uniform([-.1, -.05, -.05], [.1, .08, .45], (4000, 3)).astype(np.float32)
+near_ = np.abs(two_(q_)) < .01
+told("both sides alike", near_.sum() > 100 and off(two_(q_[near_]), two_(q_[near_] * [-1, 1, 1])) < 1.5e-3, off(two_(q_[near_]), two_(q_[near_] * [-1, 1, 1])))
+on_ = ra.flesh(None, {"band": ([(0, -.05, .1), (.03, 0, .1), (0, .05, .1)], (.02, .006))}, on=lambda p: ra.balls(p, (0, 0, .1), .05), step=.003)
+told("on a form of yours it is laid, and far from it that is as it was", .050 < on_.lines["band"][0][10:-10, 0].max() < .056 and off(on_(np.float32([[-.06, 0, .1]])), [.01]) < 1e-3 and on_(np.float32([[-.5, 0, .1]]))[0] > .3 and on_.which(np.float32([[.055, 0, .1], [-.05, 0, .1]]))[0].tolist() == ["band", ""], f'{on_.lines["band"][0][:, 0].max():.4f} {on_(np.float32([[-.06, 0, .1], [-.5, 0, .1]]))} {on_.which(np.float32([[.055, 0, .1], [-.05, 0, .1]]))}')
+skin_ = ra.surface(leg_, leg_.lo, leg_.hi, .005)
+told("and it is one closed skin", not skin_.told.get("wrong") and len(skin_.f) > 3000, str(skin_.told)[:200])
+for what_, call_ in {"no bone and no muscle": lambda: ra.flesh(), "a muscle of one point": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0)], (.01, .01))}), "one number for (across, over)": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0), (0, 0, 1)], .01)}),
+                     "an unknown word": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0), (0, 0, .1)], (.01, .01), {"bely": 1})}), "a grid too fine": lambda: ra.flesh(shin_, calf_, step=.0003), "a slack too wide": lambda: ra.flesh(shin_, calf_, slack=.5),
+                     "a field that is none": lambda: ra.flesh(shin_, on=.3), "NaN": lambda: ra.flesh({"a": ([(0, 0, np.nan)], .1)})}.items():
+    try:
+        call_()
+        told(f"flesh: {what_} is refused", False)
+    except ra.Wrong as e:
+        told(f"flesh: {what_} is refused", True, str(e)[:90])
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
 t_ = np.linspace(0, 2 * np.pi, 41)
 ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]

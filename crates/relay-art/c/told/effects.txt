@@ -12,35 +12,35 @@ render(..., effects=[{"kind": "orb", "at": "hand_r"}])  or on the spot
 Quick looks: art_view(asset="Orb"); art_film(figure="Orb"), video=true: all of it.
 A number with no value here: times the usual, 0 to 10. After a kind: size=, metres.
 orb  .24 across: a burning ball. at= (else over the higher hand)
-  wisps= (0: no tongues either)  rings=3 (hoops off its rim, to 12)  draws=[x, y, z]: a thread and drops of blood up from there
-beam  .16 wide. at= to=  many= twist= (-20 to 20)  strike=True source=True: a glare
-  at its end, its start  bend=0 (1: hangs by a quarter of its length; -10 to 10)
-lightning  .04 wide: forks, flickers. at= to=  rate=2 strikes a second (.1 to 20)  many= (arms) bend= strike= source=
-stream  .3 wide. path=[p, q, ..] (2 to 64) or at= to=
+  wisps= (0: no tongues either)  rings=3 (hoops off its rim)  draws=[x, y, z]: a thread and drops of blood up from there
+beam  .16 wide. at= to=  many= twist=  strike=True source=True: a glare
+  at its end, its start  bend=0 (1: hangs by a quarter of its length)
+lightning  .04 wide: forks, flickers. at= to=  rate=2 strikes a second  many= (arms) bend= strike= source=
+stream  .3 wide. path=[p, q, ..] or at= to=
   many= twist= bend= strike= source=
 ring  1.6 across: a glyph that turns. at= (else round the feet)  facing="up" "front" "side" "eye" [x,y,z]
-  rings=3 (to 12)  runes= (to 4)  points=6 of the star (3 to 12; 0: none)
-aura  .12 thick: flame on a body. on= (else the first thing)  rise= (to 5) wisps=
+  rings=3  runes=  points=6 of the star (0: none)
+aura  .12 thick: flame on a body. on= (else the first thing)  rise= wisps=
 flame  like="candle" .035 high, "lantern" .045, "torch" .56, "campfire" .75, "brazier" .5.
   at="Wick": on top of what is made of that (else on a wick, or on top)
-  wide= (.2 to 4)  wind=[x,y,z] m/s  smoke=0 (to 4; 1: much)  coals=0: no coals, nothing charred
+  wide=  wind=[x,y,z] m/s  smoke=0 (1: much)  coals=0: no coals, nothing charred
 All: at=, to=, in path: [x, y, z], a bone, "hand_r+0,0,.2", a material, a thing; off=[x, y, z] from there
-  mood= calm alive wild  speed= sparks= seed=1  loop=4 s (.5 to 30)  time=0: s into it (to 600)
+  mood= calm alive wild  speed= sparks= seed=1  loop=4 s  time=0: s into it
   color= fire blood holy frost water storm arcane poison nature spirit void moon or "#rrggbb"; core= edge= of their own
   glow= how bright to look at (1 suits any light), light= how much it lights (0: nothing): to 50
 Smoke, fire, haze, embers, halos: art_spec("atmosphere"). A flipbook for a game: art_effect, there too.
 More: art_spec("effects more"): trail shield leaves petals feathers ash snow rain dust splash explosion muzzle water, each with its options
 trail  behind what moves in a clip: on="Steel" (what the blade is made of; its ends are found) or at="hand_r", to="middle_03_r"
-  seconds=.25 it lasts (.02 to 3)  many=
+  seconds=.25 it lasts  many=
 shield  2.4 across: a ball of cells. at=
-  rings=3: how much strikes it (to 12)  cells= (to 5; 0: smooth)
+  rings=3: how much strikes it  cells= (0: smooth)
 leaves .055, petals .019, feathers .1, ash .007, snow .006, rain .0016, dust .0014: in the air, lit by the picture's light
-  many=  wind=[x,y,z] m/s (1 a breeze, 10 a storm, 60 the most)  loop=8  at= wide=2.5: only so far round a place, m
+  many=  wind=[x,y,z] m/s (1 a breeze, 10 a storm)  loop=8  at= wide=2.5: only so far round a place, m
   color= autumn green blossom rose white crow grey or "#rrggbb"
-splash  .5, its crown's width. at= (else at the feet)  rings=3 (to 12)  loop: till it is still
+splash  .5, its crown's width. at= (else at the feet)  rings=3  loop: till it is still
 explosion  3 wide. at= (else on the ground)  many= (pieces)
-  dust= along the ground (to 4; 0: in the air)  smoke= (to 4)  wind=  loop: till it is gone (3.6 s)  a still shows its best moment
+  dust= along the ground (0: in the air)  smoke=  wind=  loop: till it is gone (3.6 s)  a still shows its best moment
   bursts="SM_Drum": what goes off, round `at`; its scraps come as assets
 muzzle  .4 long: a gun's flash. at= (a gun has "muzzle")  facing= (else the front: -y)
-  many= tongues aside  rate=2 shots a second (to 20), each gone in 50 ms, the first at time=0; loop=1
+  many= tongues aside  rate=2 shots a second, the first at time=0; loop=1
 water  .07 thick: a ribbon. path= or at= to= (else winds round what is there)  twist= bend= sparks= (drops)
