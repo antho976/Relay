@@ -15,7 +15,7 @@ Leather near: grain .5 to 1 mm, 2.5 pixels a mm or more; rough .55 (.35 is vinyl
   (.5 is grey paint), color 150 to 195: darker goes black; dirt and rust metal 0, rough .8, hard-edged, where ao is low
 Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.mat[on], n=m.n[on]).unwrap(2048), a.bake(the whole high), a.looks; then a + b
 Sooty glass is one skin: {"glass": picture, 1 clear .. 0 covered, "color": glass and soot, "rough":, "normal":, "depth": 0}. "sheer": picture, 1 nothing there
-ra.glowing(f, lo, hi, "Flame", power=3)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it. Shells show steps
+ra.glowing(f, lo, hi, "Flame", power=12)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it. Shells show steps
 ra.lots(f, p, n, ..)  f(p, n, ..) on all threads. First rounds: twice the cell, half the picture
 by={"warts": numbers by point of high's}: yours as pictures too
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 in; crumbs=.005: loose bits to 5 mm go

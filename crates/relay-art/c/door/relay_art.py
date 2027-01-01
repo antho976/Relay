@@ -2881,7 +2881,7 @@ def _turned(i, by):
 
 def glowing(light, lo, hi, mat="Glow", cards=64, size=1024, power=1, hides=.3):
     """Light in the air that is brighter the more of it the eye looks through, from every side: a flame, sparks' glow, lit mist. light(p) gives how much there is at places (n, 3), or its colour
-    (n, 3), 0 to 1 as light is added up; 0 at the walls of lo..hi. A Mesh of see-through cards that cut through it, its pictures in .looks: m = m + ra.glowing(f, lo, hi, power=4). power: how
+    (n, 3), 0 to 1 as light is added up; 0 at the walls of lo..hi. A Mesh of see-through cards that cut through it, its pictures in .looks: m = m + ra.glowing(f, lo, hi, power=12). power: how
     bright its brightest line is, hides: how much of what is behind is lost there. Shells inside one another show their steps; this has none."""
     lo, hi = (np.asarray(x, np.float64).reshape(-1) for x in (lo, hi))
     if lo.shape != (3,) or hi.shape != (3,) or not (hi > lo).all():
@@ -2906,11 +2906,19 @@ def glowing(light, lo, hi, mat="Glow", cards=64, size=1024, power=1, hides=.3):
     by, lit = half / half[:2].max(), (grid[there.max(-1) > 0] - mid)
     z, a = (np.array([_turned(i + 1, k) for i in range(cards)]) for k in (2, 3))
     n = np.stack([np.sqrt(1 - z * z) * np.cos(2 * np.pi * a), np.sqrt(1 - z * z) * np.sin(2 * np.pi * a), z], 1)
-    ends = np.array([[x.min(), x.max()] for x in ((lit / by) @ k for k in n)])
-    deep = (ends[:, 1] - ends[:, 0]) / 2
-    off = ends.mean(1) + (2 * ((np.arange(cards) + .5) * .6180339887498949 % 1) - 1) * deep
+    # Half of them even, half where the light is, each layer along its length as much as any other, or a thin tip is a few stripes; where they lie closer each is the less.
+    shine, along = there.max(-1)[there.max(-1) > 0], int(np.argmax(half))
+    layer = np.clip(np.int64((lit[:, along] / half[along] + 1) * 32), 0, 63)
+    shine = shine / np.bincount(layer, shine, 64)[layer]
+    off, each = np.zeros(cards), np.zeros(cards)
+    for k, x in enumerate(((lit / by) @ n.T).T):
+        h, e = np.histogram(x, 48, weights=shine)
+        h = .5 / 48 + .5 * h / h.sum()
+        c, u = np.append(0, np.cumsum(h)), (k + .5) * .6180339887498949 % 1
+        off[k] = np.interp(u, c, e)
+        each[k] = (e[-1] - e[0]) / 48 / h[min(np.searchsorted(c, u, "right") - 1, 47)] / cards
     way = np.stack([np.cos(t := np.arange(24) * np.pi / 24), np.sin(t), 0 * t], 1)
-    each = 2 * deep / cards / np.abs(way @ n.T).mean()
+    each /= np.abs(way @ n.T).mean()
     n /= by
     long_ = np.linalg.norm(n, axis=1)
     n, off = n / long_[:, None], off / long_

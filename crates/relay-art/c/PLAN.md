@@ -628,6 +628,8 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   (alpha of a few hundredths), so their order does not matter. Price: some 20 to 30 layers over each pixel of it: for a flame seen near, not for a burning house; far away one card does.
   In our look each card's light is added as met, not by chance (`material_sheds`), or it is a picture of dots. Found with it, older than it: emission took no heed of opacity when lamps were
   told off, so one see-through "Flame" lit a room as if solid. In Unreal such a material is `Glow` (unlit; `Sheer` thickens a card that is looked at along its edge). Seen in 5.9.0: soft from three sides, and the soot on the glass as painted.
+  Blind, two judges (1 Jan): from the side 6.3 against the shells' 2.5, from above 5.5 against 6.5, whole equal: flat where a maker gives one colour and power 5; a hot core, an orange rim, a dark place over the wick and power 14 are theirs to write, and come out.
+  A thin tip was met by three or four cards and looked chewed off: half the cards now stand where the light is, each layer of its length as much as any other, and weigh less for it: unevenness at the tip .41 -> .23, body .10 as before, 64 cards as before.
 - Glass with soot on it is ONE skin with a picture of clearness: `"glass": picture`. Both makers wrote a .glb writer of their own for it: `_stuff` took no picture there, and said nothing of where one goes. JPEG never on
   what light goes through: its blocks of 8 are stairs in what is seen behind. Normals are PNG always.
 - Where a maker's minutes went (the lamp: 52 and 40 min against 24 and 26 of own code alone): 3.3 min for each change all the way to a file, four to six times, against .7 with a switch for a coarse draft; the first painted
