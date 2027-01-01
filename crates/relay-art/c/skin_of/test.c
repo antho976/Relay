@@ -88,6 +88,7 @@ static const struct { const char *name, *check; float at[3], near; } FAULTS[] = 
     {"colour there", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"height", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"grey", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"brightened", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"darkened", "normal_not", {0.f, 0.f, 0.f}, 0.f},
     {"of the model", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"green down", "normal_green", {0.f, 0.f, 0.f}, 0.f}, {"green down above", "normal_mixed", {0.f, 0.f, .8f}, .5f},
     {"black beyond", "uv_bleed", {.3f, 0.f, .5f}, .5f}, {"blurred", "blurred", {-.2f, .2f, .5f}, .4f}, {"patches", "repeats", {0.f, 0.f, .5f}, .6f}, {"streaks", NULL, {0.f, 0.f, 0.f}, 0.f}, {"light", "light_painted", {0.f, 0.f, 0.f}, 0.f}, {"pale belly", NULL, {0.f, 0.f, 0.f}, 0.f}, {"dust above", NULL, {0.f, 0.f, 0.f}, 0.f},
+    {"fine weave", NULL, {0.f, 0.f, 0.f}, 0.f}, {"fine weave, green down", "normal_green", {0.f, 0.f, 0.f}, 0.f},
     {"laid often", NULL, {0.f, 0.f, 0.f}, 0.f}, {"laid often, a blotch", "repeats", {0.f, 0.f, 0.f}, 0.f}, {"laid often, a chequer", NULL, {0.f, 0.f, 0.f}, 0.f}, {"laid often, torn", "tile_edge", {0.f, 0.f, 0.f}, 0.f},
 };
 static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
@@ -105,6 +106,18 @@ static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
     if (IS("bare iron")) { mat->name = "Iron"; for (size_t i = 0; i < W * W; i++) for (int k = 0; k < 3; k++) c[i].c[k] = byte((float)c[i].c[k] * SPOT(IRON, k)); }
     if (IS("cut away") || IS("cut in part")) { mat->cut = true; for (size_t i = 0; i < W * W; i++) if (IS("cut away") || i % W % 64 > 20) c[i].c[3] = 0; }
     if (IS("gold paint")) mat->name = "GoldPaint";
+    // A weave of 3.2 pixels to the thread one way and 4.7 the other, on soft folds, in a picture twice as large as is looked at: every second pixel of it turns about in the one way alone.
+    if (!strncmp(is, "fine weave", 10)) {
+        enum { LARGE = W * 8 };
+        SIZED(m, l->px[PROBE_NORMAL], (size_t)LARGE * LARGE);
+        for (size_t i = 0; i < (size_t)LARGE * LARGE; i++) {
+            const float x = (float)(i % LARGE) * 1.9635f, y = (float)(i / LARGE) * 1.3368f;
+            const V3 w = unit(v3(-.3f * cosf(x) * sinf(y) - .15f * cosf(x * .05f) * sinf(y * .08f), .2f * sinf(x) * cosf(y) + .15f * sinf(x * .05f) * cosf(y * .08f), 1.f));
+            l->px[PROBE_NORMAL].p[i] = (Rgba){{byte(w.c[0] * 127.5f + 127.5f), byte((IS("fine weave") ? w.c[1] : -w.c[1]) * 127.5f + 127.5f), byte(w.c[2] * 127.5f + 127.5f), 255}};
+        }
+        l->is[PROBE_NORMAL] = (Picture){.wide = LARGE, .high = LARGE, .px = l->px[PROBE_NORMAL].p};
+        return;
+    }
     if (IS("colour there")) l->maps[PROBE_NORMAL] = l->maps[PROBE_COLOR];
     // A patch of noise of 64 pixels, its own size put beside itself all over.
     static float patch[64][64];
@@ -150,7 +163,6 @@ static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
             c[y * W + x].c[k] = byte((low[j][i][k] * (1.f - s) + low[j][i + 1][k] * s) * (1.f - t) + (low[j + 1][i][k] * (1.f - s) + low[j + 1][i + 1][k] * s) * t);
         }
     }
-    (void)m;
     #undef IS
 }
 static void planted(unsigned threads) {

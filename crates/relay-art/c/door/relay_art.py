@@ -9069,6 +9069,11 @@ def _bytes(x, name, vector=False):
             raise Wrong(f"{name}[{', '.join(map(str, at))}] is {x[at]}")
         if x.size and x.max() > 1.5:
             raise Wrong(f"{name} goes up to {x.max():.4g}: floats are 0 to 1", "divide it, or make it uint8")
+        # Directions come as they are, -1 to 1, or as a picture has them, 0 to 1: the one of the two that is one long.
+        if vector and x.size and x.ndim == 3 and x.shape[2] >= 3 and x.min() >= 0:
+            some = np.float32(x[::max(1, len(x) // 256), ::max(1, x.shape[1] // 256), :3])
+            off = lambda v: np.median(np.abs(np.linalg.norm(v, axis=-1) - 1))
+            vector = off(some) <= off(some * 2 - 1)
         x = np.clip((x * .5 + .5 if vector else x) * 255 + .5, 0, 255).astype(np.uint8)
     return x
 

@@ -1,7 +1,7 @@
 Your own Python: arrays over and back, one job a line; no recipe. `relay-art door relay_art.py` writes the module.
 ```
 import relay_art as ra
-high = ra.Mesh(v, f, c=colours, mat="Bronze")      # v (n, 3) metres, Z up, front to -Y; f (m, 3), anticlockwise from outside; uv, n by corner or point
+high = ra.Mesh(v, f, c=colours, mat="Bronze")      # v (n, 3) metres, Z up, front to -Y; f (m, 3), anticlockwise from outside; uv, n by corner or point; uv by corner, (m, 3, 2), after fewer(), unwrap()
 low = high.fewer(tris=6000).unwrap(2048)
 maps = low.bake(high, 2048, want="normal ao edge=.006 cavity p n")      # p, n: where each pixel is and which way it looks: paint by them
 low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["normal"], "ao": maps["ao"]}}
