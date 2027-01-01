@@ -401,7 +401,7 @@ static void draw_some(void *of, size_t from, size_t to) {
                 const V2 now = {{(float)RIM + wide_ * (0.5f + 0.5f * in), (float)RIM + high * (along + c->before) / whole_}};
                 if (j && now.c[1] < (float)s->high - 1.f) {
                     // Little light gets down to where they grow.
-                    const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), deep = mix(1.f, mix(0.58f, 1.25f, ease(1.5f * u)) * mix(0.8f, 1.22f, up) * mix(0.5f, 1.5f, id) * mix(0.55f, 1.f, ease(9.f * u)), filled(w, c) ? long_as(c) : 0.f), thick = 0.5f * (filled(w, c) || h->lock.n ? drawn_wide(AT(h->wide, x)) : AT(h->wide, x)) * thin * 0.5f * wide_ / half;
+                    const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), deep = mix(1.f, mix(c->long_one ? 0.58f : 0.7f, c->long_one ? 1.25f : 1.2f, ease(1.5f * u)) * mix(0.8f, 1.22f, up) * (c->long_one ? mix(0.5f, 1.5f, id) * mix(0.55f, 1.f, ease(9.f * u)) : mix(0.65f, 1.35f, id) * mix(0.85f, 1.f, ease(9.f * u))), filled(w, c) ? long_as(c) : 0.f), thick = 0.5f * (filled(w, c) || h->lock.n ? drawn_wide(AT(h->wide, x)) : AT(h->wide, x)) * thin * 0.5f * wide_ / half;
                     // That is in its light and not in its colour too: what draws it reckons the shade of one strip on the next.
                     const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), u), deep), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
                     const float real = thick * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f));
