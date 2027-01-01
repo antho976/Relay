@@ -1,13 +1,13 @@
 [versions]
 guava = "33.8.0-android"
-protobuf-lite = "4.36.2"
+protobuf-lite = "4.37.1"
 # Core toolchain
 agp = "9.5.3"
-kotlin = "2.4.21"
-ksp = "2.3.14"
+kotlin = "2.5.0"
+ksp = "2.3.16"
 
 # Compose
-compose-bom = "2026.09.00"
+compose-bom = "2026.12.00"
 activity-compose = "1.13.0"
 # 2.11.0 is what androidx.hilt 1.4.0 pulls in transitively, and Gradle resolves to the higher
 # version regardless of what this pin says. Written down so the catalog describes the build that
@@ -27,7 +27,7 @@ navigation-compose = "2.10.2"
 #
 # 2.60 needs kotlin-stdlib and kotlin-metadata-jvm 2.3.21+ and KSP 2.3.7+, which the Kotlin 2.4 /
 # KSP 2.3.12 toolchain above satisfies. Moving Kotlin back below 2.3.21 means moving Hilt back to 2.59.2.
-hilt = "2.60.1"
+hilt = "2.61"
 hilt-navigation-compose = "1.4.0"
 
 # Persistence
@@ -41,7 +41,7 @@ health-connect = "1.1.0"
 camerax = "1.7.0"
 
 # Biometric / device-credential app lock (GYMAP-69) — no app PIN stored; the OS handles the credential
-biometric = "1.1.0"
+biometric = "1.4.0"
 
 # Async
 coroutines = "1.11.0"
@@ -64,7 +64,7 @@ play-services-wearable = "20.0.1"
 wear-tiles = "1.6.2"
 protolayout = "1.4.2"
 watchface-complications = "1.3.0"
-wear-ongoing = "1.1.0"
+wear-ongoing = "1.1.1"
 health-services = "1.1.0"
 concurrent-futures = "1.3.0"
 
@@ -75,7 +75,7 @@ hilt-work = "1.4.0"
 # Test
 junit = "4.13.2"
 # Screenshot testing (Roborazzi runs on the JVM via Robolectric, so no emulator and no AGP coupling).
-roborazzi = "1.80.0"
+roborazzi = "1.84.0"
 robolectric = "4.18.1"
 androidx-test-junit = "1.3.0"
 espresso = "3.7.0"
@@ -89,7 +89,7 @@ uiautomator = "2.4.1"
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 protobuf-lite = { module = "com.google.protobuf:protobuf-javalite", version.ref = "protobuf-lite" }
 # Core AndroidX
-androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.19.1" }
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.20.0" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version = "1.2.0" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version = "1.4.2" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
