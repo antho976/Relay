@@ -6168,7 +6168,7 @@ def _strained(m, by, at, on):
 
 _LIMBS = [(a + s, b + s) for s in ("_l", "_r") for a, b in (("upperarm", "lowerarm"), ("lowerarm", "hand"), ("thigh", "calf"), ("calf", "foot"))]
 _TRUNK = ["pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05"]
-_MESH, _FAR, _APART, _SOFT = .045, 1.9, .12, 1.2      # an edge of the coarse cloth, metres; how many times that where a farther version of the mesh is shown; from how far off two layers never meet; and how much farther than its own length from where it is held a point may get: it swings to both sides
+_MESH, _FAR, _APART, _SOFT = .045, 1.4, .12, 1.2      # an edge of the coarse cloth, metres; how many times that where a farther version of the mesh is shown; from how far off two layers never meet; and how much farther than its own length from where it is held a point may get: it swings to both sides
 _bodies = {}
 
 

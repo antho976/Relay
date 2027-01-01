@@ -4,7 +4,7 @@
 #   CA_X           the cloth itself, an engine's Cloth Asset, made by its graph: open it, and each number is in a node
 #   SK_X_Swing     the coarse mesh the graph reads. It is in no level
 # and SK_X has it as its clothing data "Swing" on each section that swings, at its nearest version by a fine sheet and at the next three (its _LOD
-# files) by a coarse one, which costs a fifth; after those all goes with the skin again. No component and no Blueprint has to know of it, and it swings under a leader pose too.
+# files) by a coarse one, which costs a tenth; after those all goes with the skin again. No component and no Blueprint has to know of it, and it swings under a leader pose too.
 # Runs before import_art.py, which calls it.
 
 SWING_PLUGINS = 'What is loose of %s swings with the engine\'s plugins "Chaos Cloth Asset" and "Chaos Cloth Asset Editor" of 5.9 (Edit, Plugins; in the .uproject ChaosClothAsset and ChaosClothAssetEditor; restart), which MetaHuman switches on by itself. They are off here, so all of it goes with the skin. Switch them on and bring it again'
@@ -12,10 +12,12 @@ SWING_PLUGINS = 'What is loose of %s swings with the engine\'s plugins "Chaos Cl
 # Centimetres, kilograms a square metre, and shares of 1; two numbers: by the stuff, the softest and the stiffest. Softer than this, by triangles of 4.5 cm,
 # a cloak knots itself round the tails of a coat in the first quick turn and never comes free: silk differs from wool by its weight more than by its bend.
 # What it costs, of one figure's 7 ms a frame before (one thread): 4.7 ms finding where cloth meets cloth, at each step, 1.3 ms the body's shapes, at each round, 1 ms all else.
-# So cloth looks for cloth once a frame (own_once) and only where two layers are near (alone), and it meets a shape as a plane until the next step (planar). Two steps stay: with one,
-# 2.2% of a coat's points are in the leg in the worst frame of a turn, not .2%. Farther versions of the mesh swing by the coarser sheet, by one step, and do not look for cloth at all.
-SWINGS = {"weight": (0.15, 0.6), "stretch": 1.0, "bend": (0.85, 1.0), "buckle": (0.65, 0.9), "drag": 0.01, "still": 0.1, "off": 1.2, "rubs": 0.4, "apart": 1.0, "rounds": 2, "most_rounds": 8, "steps": 2,
-          "goes_along": 0.75, "own": True, "own_once": True, "alone": True, "planar": True, "far_lods": 3, "far": {"own": False, "steps": 1, "off": 2.0}}
+# So cloth looks for cloth once a frame (own_once) and only where two layers are near (alone), and it meets a shape as a plane until the next step (planar). A step is as long
+# at any pace of the game (step_ms, eight at most): two at 60 frames a second, as with one 2.2% of a coat's points are in the leg in the worst frame of a turn, not .2%; and with two at 10 the
+# thighs come right through it. Farther versions of the mesh swing by the coarser sheet, by half as many steps, and do not look for cloth at all.
+# A point of the fine mesh goes with all coarse triangles within so many cm (leads), not with the nearest alone: that one drew its edges into the cloth, as dents and dark smudges.
+SWINGS = {"weight": (0.15, 0.6), "stretch": 1.0, "bend": (0.85, 1.0), "buckle": (0.65, 0.9), "drag": 0.01, "air": 0.1, "still": 0.1, "off": 1.2, "rubs": 0.4, "apart": 1.0, "rounds": 2, "most_rounds": 8, "steps": 8, "step_ms": 8.33, "leads": 5.0,
+          "goes_along": 0.75, "own": True, "own_once": True, "alone": True, "planar": True, "far_lods": 3, "far": {"own": False, "steps": 4, "step_ms": 16.67, "off": 2.0}}
 
 
 def swing_ready():
@@ -165,19 +167,20 @@ def swing_level(g, said, mesh, coarse, hits, lod):
         # Each piece leads its own sections alone: of two that touch, a point would go with whichever is nearer.
         sheet = g.last
         g.merge([sheet] + [g.mesh(mesh, fine[slot], False, lod) for slot in slots])
-        g.then("ProxyDeformerNode_v2", bUseMultipleInfluences="False")
+        g.then("ProxyDeformerNode_v2", bUseMultipleInfluences=str(s["leads"] > 0), InfluenceRadius=str(s["leads"] or 5))
         ends.append(g.last)
         g.y += 400
     below, g.y = g.y, top
     g.merge(ends)
     g.then("SetPhysicsAssetNode", PhysicsAsset=hits.get_path_name())
-    g.then("SimulationSolverConfigNode", NumIterations=str(s["rounds"]), MaxNumIterations=str(s["most_rounds"]), NumSubstepsImported="(ImportedValue=%d)" % s["steps"], bEnableNumSelfCollisionSubsteps=str(s["own_once"]), NumSelfCollisionSubsteps="1")
+    g.then("SimulationSolverConfigNode", NumIterations=str(s["rounds"]), MaxNumIterations=str(s["most_rounds"]), NumSubstepsImported="(ImportedValue=%d)" % s["steps"], bEnableDynamicSubstepping="True", DynamicSubstepDeltaTime=str(s["step_ms"]), bEnableNumSelfCollisionSubsteps=str(s["own_once"]), NumSelfCollisionSubsteps="1")
     g.then("SimulationMassConfigNode", DensityWeighted='(Low=%g,High=%g,WeightMap="Stuff")' % s["weight"])
     g.then("SimulationStretchConfigNode", StretchStiffness=weighted(s["stretch"]), AreaStiffness=weighted(s["stretch"]))
     g.then("SimulationBendingConfigNode", BendingStiffness=weighted(s["bend"][0], s["bend"][1], "Stuff"), BucklingStiffness=weighted(s["buckle"][0], s["buckle"][1], "Stuff"))
     far = g.then("SimulationMaxDistanceConfigNode", MaxDistance=weighted(said["most_cm"], 0, "Loose"))
     g.then("SimulationLongRangeAttachmentConfigNode_v2", TetherScale=weighted(1.02))
     g.then("SimulationDampingConfigNode", DampingCoefficientWeighted=weighted(s["drag"]), LocalDampingLinearCoefficient=str(s["still"]))
+    g.then("SimulationAerodynamicsConfigNode", Drag=weighted(s["air"]), Lift=weighted(s["air"]), TurbulenceRatio="0.3")
     g.then("SimulationCollisionConfigNode", CollisionThicknessImported="(ImportedValue=%g)" % s["off"], FrictionCoefficientWeighted=weighted(s["rubs"]), bUsePlanarConstraintForSimpleColliders=str(s["planar"]))
     g.then("SimulationVelocityScaleConfigNode", LinearVelocityScale="(X=%g,Y=%g,Z=%g)" % ((s["goes_along"],) * 3), AngularVelocityScale=str(s["goes_along"]))
     if s["own"]:
