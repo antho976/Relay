@@ -388,7 +388,7 @@ const char *door_coat(Door *d) {
         if (!head && many <= FEW_LINES && (size_t)tris >= 2 * many) return grown(d, &numbers, skin, mat, (size_t)tris, (size_t)strands, luck, (float)vary, real);
         if (off * 5 > many) return jot_fmt(m, "%zu of %zu lines begin nowhere near the mesh they are to grow on: their first points are their roots, in its metres, Z up", off, many);
         h = drawn_hairs(m, &numbers, &skin, d->threads);
-    } else h = groom_fleece(m, &numbers, &(GroomFleeceWith){.strands = (size_t)strands, .seed = luck, .vary = (float)vary, .color = v3(0.23f, 0.16f, 0.10f), .threads = d->threads, .head = head, .tris = (size_t)tris});
+    } else h = groom_fleece(m, &numbers, &(GroomFleeceWith){.strands = (size_t)strands, .seed = luck, .vary = (float)vary, .color = v3(0.23f, 0.16f, 0.10f), .threads = d->threads, .head = head, .tris = (size_t)tris, .real = real});
     if (!h.wide.n) return "nothing grows on it: length is 0 at every point";
     // Each strip takes the hairs it can and has them drawn on it one by one. Strips bent along the locks of long hair (grow.c) are paper, with the skin bare between.
     if ((why = wefted(d, &h, &skin, (size_t)tris, luck, head || (!numbers.points && is_long(&numbers)), numbers.points, numbers.points || numbers.wide.n))) return why;

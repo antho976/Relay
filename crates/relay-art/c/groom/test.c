@@ -684,6 +684,15 @@ static void maned(Mem *m, unsigned threads) {
         for (size_t q = 0; q < h->lock.n; q++) held += AT(h->lock, q) != UINT32_MAX;
         if (!held || held == h->lock.n) bad("a mane without locks, or stubble with them");
     }
+    // Skin between the hairs is told where a full coat was asked for, and not where it is let run out, nor of hairs finer than a pixel of their strips.
+    static const struct { size_t strands; float wide; bool real, out; } COATS[] = {{20000, 6e-5f, false, false}, {150000, 6e-5f, false, false}, {150000, 6e-5f, true, false}, {150000, 6e-5f, false, true}};
+    static const bool TOLD_[] = {true, false, true, false};
+    for (int i = 0; i < 4; i++) {
+        GroomOwn c = {.at = o.at, .tris = o.tris};
+        for (size_t v = 0; v < o.at.n; v++) { PUSH(m, c.length, SPOT(COATS, i).out ? 0.05f * withinf(AT(o.at, v).c[2] * 2.5f + 0.5f, 0.f, 1.f) : 0.03f); PUSH(m, c.wide, SPOT(COATS, i).wide); }
+        const GroomHairs h = groom_fleece(m, &c, &(GroomFleeceWith){.strands = SPOT(COATS, i).strands, .seed = 5, .vary = 0.25f, .color = v3(0.2f, 0.2f, 0.2f), .threads = 1, .tris = 9000, .real = SPOT(COATS, i).real});
+        if ((h.bare > 0.12f) != SPOT(TOLD_, i)) bad("skin between hairs is told where there is none, or is not where there is");
+    }
     V3 line[6] = {{{0.f, 0.f, 0.f}}, {{0.02f, 0.f, 0.f}}, {{0.02f, 0.02f, 0.f}}, {{0.04f, 0.02f, 0.f}}, {{0.04f, 0.04f, 0.f}}, {{0.06f, 0.04f, 0.f}}};
     groom_rounder(line, 6, 0.22f);
     for (int k = 1; k < 5; k++) if (dot(unit(sub(line[k], line[k - 1])), unit(sub(line[k + 1], line[k]))) < 0.97f) bad("a line that still has a corner");

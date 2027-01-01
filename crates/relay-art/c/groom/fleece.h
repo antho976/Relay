@@ -15,7 +15,8 @@ typedef struct { size_t n; V3s at, root, tip, up; Floats wide, fade; float bare,
 float groom_strips_for(float usual, float long_);
 /// strands: how many, 0 for as many as cover it; vary: how much lighter one is than the next.
 /// tris: of the strips it is for, 0 for as many as it takes: long locks are as wide then as three strips of them.
+/// real: the hairs themselves are seen, and not strips of them, whose pictures have as many as it takes.
 /// head: short coats and people's hair, 200 on a cm2 where `density` is 1, finer and shorter where it is less than at its thickest.
-typedef struct { size_t strands; uint32_t seed; float vary; V3 color; unsigned threads; bool head; size_t tris; } GroomFleeceWith;
+typedef struct { size_t strands; uint32_t seed; float vary; V3 color; unsigned threads; bool head; size_t tris; bool real; } GroomFleeceWith;
 /// Of what `o` says at the points of its skin. None grow: `n` is there and `at` is empty.
 GroomHairs groom_fleece(Mem *m, const GroomOwn *o, const GroomFleeceWith *with);
