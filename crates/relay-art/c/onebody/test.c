@@ -1,11 +1,14 @@
 // One skin by itself for the checkers (check.sh).
 //   test joints          bodies of bars and balls: closed, looking outward, the rest of each part as it was, round as said, the same on one thread and on four
+//   test hollow          an end that comes out again in a hollow is left out and told, one that comes out into the open stays; folds near a joint stay folds
 //   test wrong           what cannot be joined is refused with a reason, and an end that is open within another is closed
 //   test spoilt <n>      n bodies of random bars, some with their numbers spoilt: a skin that is closed, or a reason
 // run: joints
+// run: hollow
 // run: wrong
 // run: spoilt 40
 // threads: joints
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "tree/tree.h"
@@ -103,6 +106,64 @@ static void joints(void) {
     if (!(got[0] < got[1] && got[1] < got[2] && got[3] < got[1])) SAY("round: %.6f %.6f %.6f, creased %.6f", got[0], got[1], got[2], got[3]);
     mem_close(mem);
 }
+/// A line (along x, off it) turned round x.
+static Mesh lathed(Mem *m, const V2s *l, uint32_t n) {
+    V3s p = {0};
+    Tris f = {0};
+    for (size_t i = 0; i < l->n; i++) for (uint32_t j = 0; j < n; j++) { const float w = 6.2831853f * (float)j / (float)n; PUSH(m, p, v3(l->p[i].c[0], l->p[i].c[1] * cosf(w), l->p[i].c[1] * sinf(w))); }
+    for (uint32_t i = 0; i + 1 < l->n; i++) for (uint32_t j = 0; j < n; j++) { const uint32_t k = (j + 1) % n; PUSH(m, f, ((Tri){{i * n + j, i * n + k, i * n + n + k}})); PUSH(m, f, ((Tri){{i * n + j, i * n + n + k, i * n + n + j}})); }
+    const uint32_t a = (uint32_t)p.n, last = (uint32_t)(l->n - 1) * n;
+    PUSH(m, p, v3(l->p[0].c[0], 0.f, 0.f)); PUSH(m, p, v3(l->p[l->n - 1].c[0], 0.f, 0.f));
+    for (uint32_t j = 0; j < n; j++) { const uint32_t k = (j + 1) % n; PUSH(m, f, ((Tri){{a, k, j}})); PUSH(m, f, ((Tri){{a + 1, last + j, last + k}})); }
+    return mesh_of_tris(m, p, f);
+}
+static void hollow(void) {
+    Mem m, *mem = &m;
+    mem_open(mem);
+    // A head that is open in front and hollow, round as a ball; a neck whose end comes into the hollow.
+    V2s l = {0}, folds = {0};
+    for (int i = 1; i <= 40; i++) { const float w = 2.5f * (float)i / 40.f; PUSH(mem, l, ((V2){{-.2f * cosf(w), .2f * sinf(w)}})); }
+    for (int i = 40; i >= 1; i--) { const float w = 2.5f * (float)i / 40.f; PUSH(mem, l, ((V2){{-.14f * cosf(w), .14f * sinf(w)}})); }
+    const Mesh head = lathed(mem, &l, 48), into = bar(mem, v3(-.5f, .01f, 0.f), v3(-.12f, .01f, 0.f), .05f, 32, 30, false), within = bar(mem, v3(-.5f, .01f, 0.f), v3(-.21f, .01f, 0.f), .05f, 32, 24, false);
+    double got[2];
+    for (int k = 0; k < 2; k++) {
+        OneAsk ask = {.detail = .4f};
+        PUSH(mem, ask.of, ((OnePart){"head", &head})); PUSH(mem, ask.of, ((OnePart){"neck", k ? &within : &into}));
+        for (int i = 0; i < 4; i++) PUSH(mem, ask.r, .02f);
+        const OneSkin s = made(mem, &ask, 1 + (unsigned)k * 3, "hollow");
+        got[k] = volume(&s.mesh);
+        if (s.joints.n != 1 || s.joints.p[0].rings != 1) SAY("hollow: %zu joints", s.joints.n);
+        if (k ? s.ends.n != 0 : s.ends.n != 1 || !s.ends.p[0].left_out || s.ends.p[0].of[0] != 1 || !(fabsf(s.ends.p[0].far - .07f) < .02f)) SAY("hollow: %zu ends, as far as %.4f", s.ends.n, s.ends.n ? (double)s.ends.p[0].far : 0.);
+    }
+    if (!(fabs(got[0] - got[1]) < .01 * got[1])) SAY("hollow: %.6f where the neck went through, %.6f where it did not", got[0], got[1]);
+    // Out of the other side, into the open: a form of its own.
+    const Mesh trunk = bar(mem, v3(-.4f, 0.f, 0.f), v3(.4f, 0.f, 0.f), .15f, 40, 30, false), pin = bar(mem, v3(0.f, 0.f, -.17f), v3(0.f, 0.f, .6f), .05f, 24, 24, false);
+    OneAsk ask = {.detail = .4f};
+    PUSH(mem, ask.of, ((OnePart){"trunk", &trunk})); PUSH(mem, ask.of, ((OnePart){"pin", &pin}));
+    for (int i = 0; i < 4; i++) PUSH(mem, ask.r, .02f);
+    const OneSkin out = made(mem, &ask, 1, "pin");
+    if (out.ends.n || out.joints.p[0].rings != 2) SAY("pin: %zu ends", out.ends.n);
+    // Rings on a trunk, 4 mm high, beside a limb whose joint is wide: each is there afterwards.
+    for (int i = 0; i <= 500; i++) { const float x = -.3f + .6f * (float)i / 500.f; PUSH(mem, folds, ((V2){{x, .1f + .004f * sinf(x * 400.f)}})); }
+    const Mesh ringed = lathed(mem, &folds, 300), limb = bar(mem, v3(0.f, 0.f, 0.f), v3(0.f, 0.f, .4f), .06f, 48, 48, false);
+    ask.of.n = ask.r.n = 0;
+    PUSH(mem, ask.of, ((OnePart){"ringed", &ringed})); PUSH(mem, ask.of, ((OnePart){"limb", &limb}));
+    for (int i = 0; i < 4; i++) PUSH(mem, ask.r, .04f);
+    const OneSkin s = made(mem, &ask, 4, "rings");
+    Tri3s tris = {0};
+    for (size_t t = 0; t < faces_of(&s.mesh); t++) { Tri3 x; for (size_t k = 0; k < 3; k++) x.p[k] = s.mesh.at.p[s.mesh.corners.p[t * 3 + k]]; PUSH(mem, tris, x); }
+    const Bvh tree = bvh_new(mem, tris, 1);
+    float worst = 0.f;
+    for (size_t i = 0; i < ringed.at.n; i++) {
+        const V3 p = ringed.at.p[i];
+        Near n;
+        if (p.c[2] > 0.f || !(hypotf(p.c[0], p.c[1]) < .2f) || fabsf(p.c[0]) > .28f || !bvh_nearest(&tree, p, FLT_MAX, &n)) continue;
+        worst = mostf(worst, n.d);
+    }
+    if (worst > .0015f) SAY("rings: one is %.2f mm off", (double)worst * 1e3);
+    printf("hollow: %.6f and %.6f; rings off by %.3f mm\n", got[0], got[1], (double)worst * 1e3);
+    mem_close(mem);
+}
 static void refused(const OneAsk *ask, const char *part_of, const char *what) {
     Mem m;
     mem_open(&m);
@@ -165,6 +226,7 @@ static void spoilt(int many) {
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     if (!strcmp(argv[1], "joints")) joints();
+    else if (!strcmp(argv[1], "hollow")) hollow();
     else if (!strcmp(argv[1], "wrong")) faulty();
     else if (!strcmp(argv[1], "spoilt") && argc > 2) spoilt(atoi(argv[2]));
     else return 2;

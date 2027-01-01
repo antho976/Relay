@@ -167,6 +167,8 @@ pipe_ = ball(60, size=(.05, .05, .2)).unwrap(512)
 turn_ = np.arctan2(pipe_.v[:, 1], pipe_.v[:, 0]) / (2 * np.pi) + .5
 begins_ = lambda x: [w for w in (pipe_.bake(size=512, want="p", by={"u": x}), pipe_.told.get("wrong", ()))[1] if "begins again" in str(w)]
 told("a number that begins again is said, with its turn", len(begins_(turn_)) == 1 and '(x, 1)' in str(begins_(turn_)), str(pipe_.told)[:300])
+# A cosine with its sine is a whole turn told right, whatever it does at the middle of an end.
+told("a number with its sine is not said to begin again", not begins_(np.c_[np.cos(turn_ * 2 * np.pi), np.sin(turn_ * 2 * np.pi)]))
 told("a mask, planks and a sine are not", not any(begins_(x) for x in ((turn_ > .5) * 1., np.floor(turn_ * 7) * .618 % 1, np.sin(turn_ * 2 * np.pi), pipe_.v[:, 2])), str(pipe_.told)[:300])
 told("nor one whose turn is given", not begins_((turn_, 1.)), str(pipe_.told)[:300])
 round_ = pipe_.bake(size=512, want="p mask", by={"u": (turn_, 1.)})
@@ -1557,6 +1559,28 @@ even_ = g_.smooth(.03, on=[under_], gap=.002)
 told("smooth(on=) stays clear of what it lies on", even_.v[:, 2].min() > .0025 + .0019 and np.std(even_.v[:, 2]) < .0004, f"{even_.v[:, 2].min() * 1e3:.2f} mm, {np.std(even_.v[:, 2]) * 1e3:.2f}")
 part_ = g_.smooth(np.where(g_.v[:, 0] > 0, .03, 0))
 told("smooth() by point leaves the rest", np.abs(part_.v - g_.v)[g_.v[:, 0] < -.006].max() < 1e-6 and np.std(part_.v[g_.v[:, 0] > .02, 2]) < .0005)
+
+# What two makers stumbled on. A stroke runs over the skin it was laid on, not over a ball that lies nearer to its line for a while.
+both_ = lambda p: np.minimum(np.abs(p[:, 2]) - .01, np.linalg.norm(p - np.float64([0, .009, .019]), axis=1) - .006)
+line_ = np.stack([np.linspace(-.05, .05, 41), np.zeros(41), np.full(41, .018)], 1)
+over_ = ra.carve(both_, (-.06, -.03, -.02), (.06, .03, .03))
+on_ = over_._on_skin(line_.copy(), np.full(41, .002), np.full(41, .016), np.array([0, 41]))[0]
+told("a stroke stays on its skin", np.abs(on_[:, 2] - .01).max() < 2e-4 and np.abs(on_[:, 1]).max() < .002, on_.round(4).tolist())
+ready_ = np.float32([.1, .2, .3, .25])
+for what, call in (("a field that hands out ready numbers", lambda: ra.melt(lambda p: ready_, lambda p: p[:, 0], .5)(np.float32([[.1, 0, 0], [.2, 0, 0], [.3, 0, 0], [.9, 0, 0]]))),):
+    try:
+        call(); told(what, False, "nothing is said")
+    except ra.Wrong as e:
+        told(what, "ready numbers" in str(e), str(e)[:200])
+# A horn breaks: what is left is closed and whole below, its break no even cut, and known by point.
+horn_ = ra.surface(lambda p: ra.strokes(p, [[[0, 0, 0], [0, 0, .2]]], .02), (-.03, -.03, -.03), (.03, .03, .23), .002, mat="Horn")
+for of_ in ("horn", "tooth", "bone"):
+    left_ = horn_.snap((0, 0, .1), (0, 0, 1), of=of_)
+    top_ = left_.v[left_.broken > 0]
+    told(f"a break of {of_}", left_.mats == ["Horn"] and left_.v[:, 2].max() < .16 and np.ptp(top_[:, 2]) > .008 and abs(left_.v[:, 2].min() - horn_.v[:, 2].min()) < 1e-6 and not [x for x in left_.check() if "open" in x or "ERROR" in x],
+         (left_.mats, np.ptp(top_[:, 2]), left_.check()))
+told("by its stuff's name", np.array_equal(horn_.snap((0, 0, .1), (0, 0, 1)).v, horn_.snap((0, 0, .1), (0, 0, 1), of="horn").v))
+told("pictures of one height", {horn_.view(k, high=300).shape[0] for k in ("front", "top")} == {300})
 
 for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
                          ("a corner that is no point", lambda: ball().copy(f=ball().f + 9999).fewer(tris=100), "points"), ("crumbs that are none", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .01, crumbs=-1), "crumbs"), ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),

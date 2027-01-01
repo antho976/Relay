@@ -32,6 +32,9 @@ LIST(OneNear, OneNears);
 /// The place on a part that lies nearest to a point: a triangle, those of all parts counted through, and its shares. The first of a point is its own part's.
 typedef struct { uint32_t point, part, tri; V3 share; } OneRow;
 LIST(OneRow, OneRows);
-typedef struct { Mesh mesh; Ids part; OneJoints joints; OneNears nears; OneRows rows; Edges seams; Ids seam_of; size_t own; Ids lone; } OneSkin;      // part, and mesh's "mat" and "uv": by face; own: triangles that are still the parts' own; lone: parts that touch no other
+/// An end of part `of[0]` that came out again in a hollow of `of[1]`, as a neck's in the throat of a head: where, and how far. `left_out`: it is not in the skin, and the hollow is whole.
+typedef struct { uint32_t of[2]; V3 at; float far; bool left_out; } OneEnd;
+LIST(OneEnd, OneEnds);
+typedef struct { Mesh mesh; Ids part; OneJoints joints; OneNears nears; OneRows rows; Edges seams; Ids seam_of; size_t own; Ids lone; OneEnds ends; } OneSkin;      // part, and mesh's "mat" and "uv": by face; own: triangles that are still the parts' own; lone: parts that touch no other
 #define ONE_MOST 2.f             // a joint is no rounder than so many times as thick as it is there: beyond that the limb is gone
 Why onebody_made(Mem *mem, const OneAsk *ask, unsigned threads, OneSkin *out);

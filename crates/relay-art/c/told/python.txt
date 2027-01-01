@@ -56,7 +56,7 @@ Claws, horns, teeth, scales grow in layers from the root: fine uneven lines acro
   g = claws.grown(skin)  by its points: g.root metres from the skin (g.lines), g.free metres to its point or edge, g.foot (n, 3) where on the line it grew from
   skin = ra.carve(skin, lo, hi).rim(g.lines, at=, high=[-.002, .001, .0015, 0], much=lambda p: 0..1)  a gum, a fold
   by={"root": g.root, "free": g.free, "foot": g.foot} into the bake; layers: ra.noise((root + a little noise, 0, 0), .0006), faint ribs: ra.noise(foot, .001)
-  m.snap(at, way) breaks a tooth or horn off, m a mesh, before fewer(). soft=.003 in its look and the skin's (.001 to .004): light comes through where it is thin
+  Broken horn, tooth, bone: m.snap(at, way, of="horn") before fewer(); .broken: paint. soft=.003 in its look and the skin's (.001 to .004): light through thin parts
 A human face of your own: ra.face({"eye_l": p, "eye_r": p, "mouth_l": .., "ear_l": .., "chin": ..}, bare_head, ball=r)  what no grown human has, in depth above all, seams too, and what to move; a stylised one: drawn=True
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
