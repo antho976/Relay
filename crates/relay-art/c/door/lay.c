@@ -3,6 +3,7 @@
 #include "paint/bake.h"
 #include "paint/paint.h"
 #include "door/door.h"
+#include "base/sort.h"
 #include <stdlib.h>
 
 static const char *sized(Door *d, uint32_t *out) {
@@ -123,10 +124,10 @@ typedef struct {
     const float *own; size_t many;                  // the maker's own numbers by point, `many` a point
     uint8_t *normal, *color, *mask; float *height, *p, *n, *owned; int32_t *face, *mat;
     float cage;
-    const uint32_t *hmat; uint32_t faces_high;
+    const uint32_t *hmat; uint32_t faces_high; const Ids *which;
     const Taken *taken;                             // by pixel, NULL where every one found its own
 } Reading;
-/// `hmat`: which stuff each of the detailed model's faces is of; from `faces_high` on they are the light mesh's own.
+/// `hmat`: which stuff each of the detailed model's faces is of, by the number it has in the maker's own mesh, which is `which` of it where only some of those are read; from `faces_high` on they are the light mesh's own.
 static uint8_t eighth(float x) { return x >= 1.f ? 255 : x > 0.f ? (uint8_t)(x * 255.f + .5f) : 0; }
 static void rows(void *of, size_t from, size_t to) {
     const Reading *w = of;
@@ -152,9 +153,9 @@ static void rows(void *of, size_t from, size_t to) {
         if (w->height && u && u->face != NONE) w->height[i] = w->cage - u->t;
         if (w->high) s = bake_moved(w->high, s, out, u);
         for (size_t k = 0; k < 3; k++) { if (w->p) w->p[i * 3 + k] = s.p.c[k]; if (w->n) w->n[i * 3 + k] = unit(s.n).c[k]; }
-        const uint32_t is = !w->high ? face : u->face < w->faces_high ? u->face : NONE;
-        if (w->face && is != NONE) w->face[i] = (int32_t)is;
-        if (w->mat && is != NONE) w->mat[i] = (int32_t)(!w->high ? s.mat : w->hmat ? w->hmat[is] : 0);
+        const uint32_t is = !w->high ? face : u->face < w->faces_high ? u->face : NONE, its = is != NONE && w->which && w->which->n ? AT(*w->which, is) : is;
+        if (w->face && is != NONE) w->face[i] = (int32_t)its;
+        if (w->mat && is != NONE) w->mat[i] = (int32_t)(!w->high ? s.mat : w->hmat ? w->hmat[its] : 0);
         if (!w->color && !w->owned) continue;
         uint32_t of_ = is;
         if (of_ == NONE && w->taken) {
@@ -237,18 +238,28 @@ static void joined_some(void *of, size_t from, size_t to) {
         AT(w->mat, at) = w->light ? stuff : stuff < w->slot->n ? w->slot->p[stuff] : NONE;
     }
 }
-static Mesh both_of(Door *d, const Mesh *high, const Mesh *low, const DoorNames *names, const DoorNames *lows) {
-    Mem *m = d->m;
+typedef struct { const Mesh *of; V3s *to; } Facing;
+static void facing_some(void *of, size_t from, size_t to) {
+    Facing *w = of;
+    for (size_t f = from; f < to; f++) { const uint32_t *v = SPAN(w->of->corners, f * 3, 3); const V3 a = AT(w->of->at, v[0]), n = unit(cross(sub(AT(w->of->at, v[1]), a), sub(AT(w->of->at, v[2]), a))); for (size_t k = 0; k < 3; k++) AT(*w->to, f * 3 + k) = n; }
+}
+/// `shaded`: how the heavy one is shaded is seen in what is asked. Where it is not, one of millions of triangles that says nothing of it is taken as it lies: to find out takes more room than all else here.
+enum { LIES = 1000000 };
+static Mesh both_of(Door *d, const Mesh *high, const Mesh *low, const DoorNames *names, const DoorNames *lows, bool shaded) {
+    Mem *m = d->m, own_;             // of six million triangles each list that stays is a tenth of a gigabyte
+    mem_open(&own_);
     const Mesh *const of[2] = {high, low};
     V3s at = {0};
     Ids slot = {0};             // which of the light one's stuffs each of the heavy one's is, by its name
-    for (size_t i = 0; i < names->n; i++) { size_t x = 0; while (x < lows->n && strcmp(lows->p[x], names->p[i])) x++; PUSH(m, slot, x < lows->n ? (uint32_t)x : NONE); }
+    for (size_t i = 0; i < names->n; i++) { size_t x = 0; while (x < lows->n && strcmp(lows->p[x], names->p[i])) x++; PUSH(&own_, slot, x < lows->n ? (uint32_t)x : NONE); }
     const size_t first = faces_of(high), faces = first + faces_of(low);
     Joining w = {.slot = &slot, .own_parts = (uint32_t)lows->n};
-    SIZED(m, at, high->at.n + low->at.n); SIZED(m, w.way, faces * 3); SIZED(m, w.tris, faces); SIZED(m, w.mat, faces); SIZED(m, w.part, faces);
+    SIZED(&own_, at, high->at.n + low->at.n); SIZED(m, w.way, faces * 3); SIZED(&own_, w.tris, faces); SIZED(m, w.mat, faces); SIZED(m, w.part, faces);
     for (size_t k = 0; k < 2; k++) {
         const Layer *n = mesh_layer(of[k], "normal"), *is = mesh_layer(of[k], "mat");
-        const V3s own = n ? n->data.v3 : door_ways_of(m, of[k], door_real(d, "sharp", 60.), d->threads);
+        V3s own = n ? n->data.v3 : (V3s){0};
+        if (!n && !k && !shaded && first > LIES) { SIZED(&own_, own, first * 3); share(first, 4096, d->threads, facing_some, &(Facing){high, &own}); }
+        else if (!n) own = door_ways_of(&own_, of[k], door_real(d, "sharp", 60.), d->threads);
         w.of = of[k]; w.own = &own; w.is = is ? &is->data.u32 : NULL; w.first = k ? first : 0; w.points = k ? high->at.n : 0; w.light = k;
         for (size_t i = 0; i < of[k]->at.n; i++) AT(at, w.points + i) = of[k]->at.p[i];
         share(faces_of(of[k]), 4096, d->threads, joined_some, &w);
@@ -257,6 +268,90 @@ static Mesh both_of(Door *d, const Mesh *high, const Mesh *low, const DoorNames 
     (void)mesh_give(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = w.way});
     (void)mesh_give(m, &o, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = w.mat});
     (void)mesh_give(m, &o, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = w.part});
+    mem_close(&own_);
+    return o;
+}
+/// Of a heavy mesh that is the whole thing, and has the light one's stuff by its name, what is no detail of the light one: a part of another stuff that stands off it. The stock a bow lies in,
+/// where it touches the bow, was drawn on the bow, and the bow said to be too small. What is another stuff's and lies close on it all over, a rivet, stays. None: NULL.
+typedef struct { const Bvh *tree; const Mesh *of; const Ids *part; float near; Flags off; } Standing;
+static void standing_some(void *of, size_t from, size_t to) {
+    Standing *w = of;
+    Near n;
+    for (size_t v = from; v < to; v++) AT(w->off, v) = AT(*w->part, v) != NONE && !bvh_nearest(w->tree, w->of->at.p[v], w->near, &n);
+}
+static Flags strangers(Mem *m, const Mesh *high, const Mesh *low, const DoorNames *names, const DoorNames *lows, unsigned threads) {
+    const Layer *is = mesh_layer(high, "mat"), *own_ = mesh_layer(low, "mat");
+    Flags none = {0}, mine = {0}, known = {0}, here = {0};
+    if (!is || !names->n || !lows->n) return none;
+    Mem own;
+    mem_open(&own);
+    SIZED(&own, here, lows->n); SIZED(&own, mine, names->n); SIZED(&own, known, names->n);
+    FILL(here, 0); FILL(mine, 0); FILL(known, 0);
+    for (size_t f = 0; f < faces_of(low); f++) { const uint32_t k = own_ ? AT(own_->data.u32, f) : 0; if (k < here.n) here.p[k] = 1; }
+    bool any = false, other = false;
+    for (size_t i = 0; i < names->n; i++) for (size_t k = 0; k < lows->n; k++) if (!strcmp(names->p[i], lows->p[k])) { known.p[i] = 1; mine.p[i] |= here.p[k]; }
+    for (size_t f = 0; f < faces_of(high); f++) { const uint32_t k = AT(is->data.u32, f); if (k < mine.n && mine.p[k]) any = true; else other = true; }
+    Box3 box;
+    // Without that stuff in it, all of it is what there is of detail. Where the light mesh has the other stuff too, rays know it by what lies nearest (paint/bake.c, `others_own`).
+    if (!any || !other || !mesh_box(low, &box)) { mem_close(&own); return none; }
+    Ids part = {0}, line = {0};
+    SIZED(&own, part, high->at.n);
+    FILL(part, NONE);
+    for (size_t c = 0; c < high->corners.n; c++) { const uint32_t k = AT(is->data.u32, c / 3); if (!(k < mine.n && (mine.p[k] || known.p[k]))) { const uint32_t v = high->corners.p[c]; if (AT(part, v) == NONE) { part.p[v] = v; PUSH(&own, line, v); } } }
+#define ROOT(x) ({ uint32_t x_ = (x); while (part.p[x_] != x_) { part.p[x_] = part.p[part.p[x_]]; x_ = part.p[x_]; } x_; })
+#define ONE(a, b) do { const uint32_t a_ = ROOT(a), b_ = ROOT(b); if (a_ != b_) part.p[a_ > b_ ? a_ : b_] = a_ < b_ ? a_ : b_; } while (0)
+    // Points at one place are one.
+    Keyeds key = {0}, spare = {0};
+    SIZED(&own, key, line.n);
+    for (size_t i = 0; i < line.n; i++) {
+        uint32_t x[3];
+        memcpy(x, &high->at.p[line.p[i]], sizeof x);
+        key.p[i] = (Keyed){((uint64_t)x[0] << 32 | x[1]) * 0x9e3779b97f4a7c15u ^ x[2] * 0xff51afd7ed558ccdu, line.p[i]};
+    }
+    sort_keyed(&own, &key, &spare, threads);
+    for (size_t i = 1; i < key.n; i++) if (!memcmp(&high->at.p[key.p[i].v], &high->at.p[key.p[i - 1].v], sizeof(V3))) ONE(key.p[i].v, key.p[i - 1].v);
+    for (size_t f = 0; f < faces_of(high); f++) { const uint32_t *v = SPAN(high->corners, f * 3, 3); if (part.p[v[0]] != NONE && part.p[v[1]] != NONE && part.p[v[2]] != NONE) { ONE(v[0], v[1]); ONE(v[0], v[2]); } }
+    const Bvh tree = bvh_new(&own, mesh_tri3s(&own, low->at, low->corners), threads);
+    Standing w = {.tree = &tree, .of = high, .part = &part, .near = len(sub(box.hi, box.lo)) * .02f};
+    SIZED(&own, w.off, high->at.n);
+    share(high->at.n, 2048, threads, standing_some, &w);
+    Ids all = {0}, off = {0};
+    SIZED(&own, all, high->at.n); SIZED(&own, off, high->at.n);
+    FILL(all, 0); FILL(off, 0);
+    for (size_t i = 0; i < line.n; i++) { const uint32_t r = ROOT(line.p[i]); all.p[r]++; off.p[r] += w.off.p[line.p[i]]; }
+    Flags out = {0};
+    SIZED(m, out, faces_of(high));
+    bool some = false;
+    for (size_t f = 0; f < out.n; f++) {
+        const uint32_t k = AT(is->data.u32, f), v = high->corners.p[f * 3];
+        out.p[f] = 0;
+        if ((k < mine.n && (mine.p[k] || known.p[k])) || part.p[v] == NONE) continue;
+        const uint32_t r = ROOT(v);
+        some |= out.p[f] = off.p[r] * 10u > all.p[r];
+    }
+#undef ONE
+#undef ROOT
+    mem_close(&own);
+    return some ? out : none;
+}
+/// Those of its faces that are not `off`, and all after the first `off.n`; `which`: of each the number it had.
+static Mesh without(Mem *m, const Mesh *of, Flags off, Ids *which) {
+    Tris tris = {0};
+    V3s way = {0};
+    Ids mat = {0}, part = {0};
+    const V3s n = mesh_layer(of, "normal")->data.v3;
+    const Ids mats = mesh_layer(of, "mat")->data.u32, parts = mesh_layer(of, "part")->data.u32;
+    for (size_t f = 0; f < faces_of(of); f++) if (f >= off.n || !off.p[f]) PUSH(m, *which, (uint32_t)f);
+    SIZED(m, tris, which->n); SIZED(m, way, which->n * 3); SIZED(m, mat, which->n); SIZED(m, part, which->n);
+    for (size_t i = 0; i < which->n; i++) {
+        const size_t f = which->p[i];
+        for (size_t c = 0; c < 3; c++) { tris.p[i].v[c] = AT(of->corners, f * 3 + c); way.p[i * 3 + c] = AT(n, f * 3 + c); }
+        mat.p[i] = AT(mats, f); part.p[i] = AT(parts, f);
+    }
+    Mesh o = mesh_of_tris(m, of->at, tris);
+    (void)mesh_give(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = way});
+    (void)mesh_give(m, &o, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
+    (void)mesh_give(m, &o, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = part});
     return o;
 }
 /// What is wrong with a bake, for its maker: of the parts that lie under the heavy mesh what paint/proof.c finds, and which do not.
@@ -289,14 +384,14 @@ static void proved(Door *d, const Model *model, High *h, Ids faces, uint32_t sid
     const BakeFlaws l = bake_proved(m, &p, d->threads);
     flawed(d, &l);
 }
-/// Whether nothing stands out in it.
-static bool faint(const Small *s) {
+/// Whether anything stands out in it: as good as nothing does, or all of it alike, as the whole of a thing that is thinner than its rays go.
+typedef enum { SHOWS, DARK_ALL, BRIGHT_ALL } Shown;
+static Shown shown(const Small *s) {
     size_t lit = 0, many = 0;
     for (size_t i = 0; i < s->v.n; i++) { many += s->v.p[i] > 0.f; lit += s->v.p[i] > .125f; }
-    // Where all of it is as bright it is round, and has no edge.
-    return !many || lit * 2000 < s->v.n || lit * 10 > many * 9;
+    return !many || lit * 2000 < s->v.n ? DARK_ALL : lit * 10 > many * 9 ? BRIGHT_ALL : SHOWS;
 }
-/// A field that shows nothing for how far its rays go: finer than the pixels, or shorter than anything there turns. `had`: what it came out as.
+/// A field that shows nothing for how far its rays go: finer than the pixels, shorter than anything there turns, or longer than all of it is thick. `had`: what it came out as.
 static void reached(Door *d, const Model *model, High *h, const Field *f, const char *is, const Small *had, uint32_t side, double density) {
     Mem *m = d->m;
     // Under a pixel wide it fades: against one drawn four times as large it has the same place and strength down to that (door/tried.py).
@@ -309,19 +404,22 @@ static void reached(Door *d, const Model *model, High *h, const Field *f, const 
         flawed(d, &(BakeFlaws){.p = (BakeFlaw[]){{"bake_thin", jot_fmt(m, "%s=%.2g is %.1g of a pixel wide, too fine to draw", is, f->a, f->a / least_), jot_fmt(m, "%s=%.2g or more, or a larger size", is, ceil(least_ * 1e4) / 1e4)}}, .n = 1});
         return;
     }
-    if (f->is != F_EDGE || !faint(had)) return;
+    const Shown got_ = f->is == F_EDGE ? shown(had) : SHOWS;
+    if (got_ == SHOWS) return;
     Box3 box;
     if (!mesh_box(model->mesh, &box)) return;
     const double size = (double)len(sub(box.hi, box.lo));
-    Fields wider = {0};
-    for (double a = f->a * 2.; a < size * .2 && wider.n < 6; a *= 2.) { Field x = field_num(a); x.is = F_EDGE; PUSH(m, wider, x); }
+    Fields other = {0};
+    const double by = got_ == DARK_ALL ? 2. : .5;
+    // Ten times as wide is no edge any more but the thing's own shape.
+    for (double a = f->a * by; a < size * .2 && a >= least_ && other.n < (got_ == DARK_ALL ? 3 : 6); a *= by) { Field x = field_num(a); x.is = F_EDGE; PUSH(m, other, x); }
     size_t at = 0;
-    if (wider.n) {
-        const Probes got = bake_probes(m, model, h, wider, 256, d->threads);
-        while (at < got.n && faint(&AT(got, at).small)) at++;
+    if (other.n) {
+        const Probes got = bake_probes(m, model, h, other, got_ == DARK_ALL ? 256 : side > 1024 ? 1024 : side, d->threads);
+        while (at < got.n && shown(&AT(got, at).small) != SHOWS) at++;
     }
-    const bool any = at < wider.n;
-    flawed(d, &(BakeFlaws){.p = (BakeFlaw[]){{"bake_empty", jot_fmt(m, "%s=%.2g is empty: nothing of it turns within %s", is, f->a, mm(m, f->a)), any ? jot_fmt(m, "%s=%.2g finds its edges", is, AT(wider, at).a) : "it is round or flat all over: leave it out"}}, .n = 1});
+    const char *const why = got_ == DARK_ALL ? jot_fmt(m, "%s=%.2g is empty: nothing of it turns within %s", is, f->a, mm(m, f->a)) : jot_fmt(m, "%s=%.2g is bright all over: all of it is as thin as %s", is, f->a, mm(m, f->a));
+    flawed(d, &(BakeFlaws){.p = (BakeFlaw[]){{"bake_empty", why, at < other.n ? jot_fmt(m, "%s=%.2g finds its edges", is, AT(other, at).a) : "it is round or flat all over: leave it out"}}, .n = 1});
 }
 #define ROOM(T, n) ({ size_t cap_ = 0; (T *)mem_grow(m, NULL, &cap_, (n), sizeof(T)); })
 /// Places a hair outside the picture, as a computed 1.0003 is, go onto its rim; where one lies truly outside, which stuff it is of, how far out and how many.
@@ -366,7 +464,7 @@ const char *door_bake(Door *d) {
     if (!mesh_layer(low, "uv")) return "the mesh that gets the pictures has no uv: unwrap it first";
     bool want[W_MANY] = {0};
     Fields rays = {0};
-    DoorNames shades = {0};
+    DoorNames shades = {0}, asked = {0};
     Flags own = {0};               // whether how far they go was the maker's own word
     const DoorNames all = door_names(d, "want");
     for (size_t i = 0; i < all.n; i++) {
@@ -386,6 +484,7 @@ const char *door_bake(Door *d) {
         f.is = RAYS[k].field;
         PUSH(m, rays, f);
         PUSH(m, shades, RAYS[k].is);
+        PUSH(m, asked, all.p[i]);
         PUSH(m, own, cut != NULL);
     }
     // Looked at before there are trees of the high one, which end with `bake_high_bare` below and nowhere else.
@@ -420,27 +519,32 @@ const char *door_bake(Door *d) {
     const Model model = bake_model(m, low, &l, bake_tangents(m, low, l.uv));
     Unders hits = {0};
     High *h = NULL;
-    Mesh both;
+    Mesh both, some;
+    Ids which = {0};
+    size_t first = high ? faces_of(high) : 0;        // from here on they are the light mesh's own
     if (high) {
         const double cage = door_real(d, "cage", 0.);
-        both = both_of(d, high, low, &mats, &lows);
-        h = bake_high(m, &both, (uint32_t)lows.n, low, (float)cage, d->threads);
+        both = both_of(d, high, low, &mats, &lows, want[W_NORMAL] || want[W_N]);
+        const Flags off = strangers(m, high, low, &mats, &lows, d->threads);
+        if (off.n) { some = without(m, &both, off, &which); first = which.n - faces_of(low); }
+        h = bake_high(m, off.n ? &some : &both, (uint32_t)lows.n, low, (float)cage, d->threads);
+        if (off.n) bake_high_round(h, &both);
         float missed = 0.f;
         hits = bake_under(m, &model, h, faces, side, want[W_NORMAL], d->threads, &missed);
         // Where the light mesh stood in for itself nothing was found either.
         size_t own = 0, all_ = 0;
-        for (size_t i = 0; i < px; i++) if (faces.p[i] != NONE) { all_++; own += hits.p[i].face != NONE && hits.p[i].face >= faces_of(high); }
+        for (size_t i = 0; i < px; i++) if (faces.p[i] != NONE) { all_++; own += hits.p[i].face != NONE && hits.p[i].face >= first; }
         jot_set(m, d->say, "missed", jot_real(m, round(((double)missed + (double)own / (double)(all_ ? all_ : 1)) * 1e4) / 1e4));
         // As far out as anything was found that is in the pictures: a cage= of that finds it again.
         float out = 0.f;
-        for (size_t i = 0; i < px; i++) if (faces.p[i] != NONE && hits.p[i].face < faces_of(high)) out = mostf(out, bake_cage(h) - hits.p[i].t);
+        for (size_t i = 0; i < px; i++) if (faces.p[i] != NONE && hits.p[i].face < first) out = mostf(out, bake_cage(h) - hits.p[i].t);
         jot_set(m, d->say, "cage", jot_real(m, ceil((double)(cage > 0. ? (float)cage : out) * 1e5) / 1e5));
         proved(d, &model, h, faces, side, high, low, &lows, want[W_NORMAL] || want[W_COLOR] || want[W_HEIGHT] || want[W_P] || want[W_N] || own_, own_ || want[W_COLOR]);
     }
     if (l.said.overlaps) { const BakeFlaws twice = bake_overlaid(m, &model, faces, side, lows.p); flawed(d, &twice); }
     told(d, &l.said);
     const Layer *stuffs = high ? mesh_layer(high, "mat") : NULL;
-    Reading r = {.hmat = stuffs ? stuffs->data.u32.p : NULL, .faces_high = high ? (uint32_t)faces_of(high) : 0, .model = &model, .high = h, .faces = &faces, .from = &from, .hits = &hits, .side = side, .cage = h ? bake_cage(h) : 0.f};
+    Reading r = {.hmat = stuffs ? stuffs->data.u32.p : NULL, .faces_high = (uint32_t)first, .which = &which, .model = &model, .high = h, .faces = &faces, .from = &from, .hits = &hits, .side = side, .cage = h ? bake_cage(h) : 0.f};
     if (want[W_COLOR]) {
         float *to = ROOM(float, read_->at.n * 3);
         const float by = c->kind == 'f' ? 1.f : 1.f / 255.f;
@@ -470,11 +574,12 @@ const char *door_bake(Door *d) {
     BakePictures shaded = {0};
     if (rays.n) {
         const Probes got = bake_probes_last(m, &model, h, rays, side > 512 ? side / 2 : side, d->threads);
-        for (size_t i = 0; i < got.n; i++) for (size_t k = 0; k < rays.n; k++) {
-            if (got.p[i].f.is != rays.p[k].is) continue;
+        // One for each that was asked, in their order: two may be of one kind.
+        for (size_t i = 0; i < got.n; i++) {
+            const size_t k = i;
             Shading s = {.of = &got.p[i].small, .from = &from, .side = side, .to = ROOM(uint8_t, px), .taken = r.taken};
             share(side, 8, d->threads, shade_rows, &s);
-            door_give(d, shades.p[k], s.to, side, side, 1, 'u', 1);
+            door_give(d, asked.p[k], s.to, side, side, 1, 'u', 1);
             PUSH(m, shaded, ((BakePicture){shades.p[k], s.to, 1}));
             if (rays.p[k].is == F_EDGE || (own.p[k] && rays.p[k].is != F_AO)) reached(d, &model, h, &rays.p[k], shades.p[k], &got.p[i].small, side, (double)l.said.density);
         }

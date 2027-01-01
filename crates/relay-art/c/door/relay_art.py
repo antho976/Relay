@@ -902,6 +902,21 @@ def _sunk(m, used):
             "of drawn lines lines[..., 2] = np.maximum(lines[..., 2], 0)")
 
 
+class _Maps(dict):
+    """The pictures of a bake by their names; one asked for as "edge=.004" has both, that and "edge", and is there once."""
+    def __init__(self, x, asked):
+        super().__init__(x)
+        self.asked = asked
+
+    def __missing__(self, k):
+        if k in self.asked:
+            return self[self.asked[k]]
+        raise KeyError(k)
+
+    def get(self, k, other=None): return self[k] if k in self else other
+    def __contains__(self, k): return super().__contains__(k) or k in self.asked and super().__contains__(self.asked[k])
+
+
 class _Seen(dict):
     """What a look, a check or a bake said: of the mesh as it was then, not of what is made of it."""
 
@@ -2145,7 +2160,14 @@ class Mesh:
         if kept:
             files[-1]["by"] = np.concatenate([x.reshape(len(x), -1) for x in (*kept.values(), *(y for b in back.values() for a in b.values() for y in a))], 1)
         r = _job("bake", files, size=size, want=want, cage=cage, margin=margin, sharp=sharp, mats=of.mats, lows=self.mats)
-        o = {k: x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x for k, x in r["arrays"].items()}
+        o, asked = {}, {}
+        for k, x in r["arrays"].items():
+            # Under its short name, but where that is another's already: two widths of one.
+            short = k.split("=")[0]
+            if short != k and short not in o and short not in r["arrays"]:
+                asked[k], k = short, short
+            o[k] = x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x
+        o = _Maps(o, asked)
         if kept:
             all_, at = r["arrays"]["by"].reshape(size, size, -1), 0
             o.pop("by")
@@ -2178,7 +2200,7 @@ class Mesh:
             _heard.add((name, x.split("=")[0]))
         if not r["wrong"]:
             del r["wrong"]
-        self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
+        self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "pieces", "coverage", "px_per_m", "stretch", "wrong") if k in r}))
         return o
 
     def dented(self, height, normal=None):

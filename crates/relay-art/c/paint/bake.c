@@ -283,7 +283,7 @@ LIST(Tree, Trees);
 /// The parts of a mesh, and each lame of one that has lames, with a tree of its own; `key`: by part and lame, going up.
 typedef struct { Trees trees; Ids key; uint32_t leaves; } Kin;
 struct High {
-    const Mesh *mesh, *low; uint32_t own; float cage; HighWays ways; const V3 *normal; const uint32_t *part, *leaf, *mat;
+    const Mesh *mesh, *low, *round; uint32_t own; float cage; HighWays ways; const V3 *normal; const uint32_t *part, *leaf, *mat;
     Mem trees; bool grown, has_more; Kin parts, light; Tree more; Bvh all; const uint32_t *all_part, *all_mat;      // the last three only while it is grown
     Wide below; V3s below_way; Bvh keen;     // the light mesh for rays, and its hard edges, each as a triangle with no width: these too only while it is grown
     struct Laid { bool is; float band, share; } *laid;          // of each part of its own: another detailed model lies over all of it; how far in from a hard edge its rays lean
@@ -437,6 +437,7 @@ void bake_high_ways(High *h, HighWays ways) {
     if (ways.point.n > h->mesh->at.n || ways.corner.n > h->mesh->corners.n || ways.corner.n % 3) give_up("ways of more than the detailed model has");
     h->ways = ways;
 }
+void bake_high_round(High *h, const Mesh *all) { of_triangles(all); h->round = all; }
 static void laying(High *h, unsigned threads);
 static void grow(High *h, unsigned threads) {
     if (h->grown) return;
@@ -1327,7 +1328,7 @@ static Probes probed(Mem *mem, const Model *model, High *high, Fields wanted, si
     if (high) {
         if (last) bake_high_bare(high);
         mem_open(&trees);
-        rays = rays_of(&trees, high->mesh, high, model, wanted, RAYS_OUT, threads);
+        rays = rays_of(&trees, high->round ? high->round : high->mesh, high, model, wanted, RAYS_OUT, threads);
         w.rays = &rays;
         w.begins = false;
         share(side, 4, threads, probe_rows, &w);

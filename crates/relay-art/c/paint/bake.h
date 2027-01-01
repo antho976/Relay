@@ -44,6 +44,8 @@ typedef struct { V3s corner, point; } HighWays;
 /// asked for, and stay until `bake_high_bare`, which is to be the end of it too.
 High *bake_high(Mem *m, const Mesh *mesh, uint32_t own, const Mesh *low, float cage, unsigned threads);
 void bake_high_ways(High *h, HighWays ways);
+/// What light comes to it past, where that is more than its own mesh: another part that touches it is no detail of it, and still keeps the light off. Its "part" layer is numbered as the mesh's.
+void bake_high_round(High *h, const Mesh *all);
 void bake_high_bare(High *h);
 const Mesh *bake_high_mesh(const High *h);
 float bake_cage(const High *h);
