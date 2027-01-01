@@ -12,6 +12,8 @@ typedef bool (*Look)(void *of, size_t wall, const D3 *p, float far, double *d, D
 
 /// Which three patches of a cloth a point is of, and how much of each.
 typedef struct { uint32_t v[3]; double w[3]; } ClothShare;
+/// A held point that is led to a place while the cloth falls, round what is in its way.
+typedef struct { uint32_t p; D3 to; } ClothLed;
 typedef struct {
     size_t n; D3 *at;                      // in and out
     size_t n_tris; const Tri *tris;
@@ -26,6 +28,8 @@ typedef struct {
     size_t patches; const ClothShare *of; const double *keep;      // the same of each patch as a whole, so that it stays where it was and may fold: N a metre by point; as many as `home`
     double step, air; bool blown;
     size_t n_set; const double *set; const D3 *laid;       // what share of the bends it has in `laid` were pressed into it, by point; none: it was flat
+    size_t n_led; const ClothLed *led;
+    size_t n_post, n_post_tris; const D3 *post; const Tri *post_tris;     // thin things that stand still, poles and ropes: no side and no face of the cloth goes through any of theirs
 } ClothBody;
 
 typedef struct {
@@ -41,10 +45,13 @@ typedef struct {
     bool floored;
     double rub;                                       // how much its threads rub against each other, times a garment's; 0: 1
     double torn;                                      // a thread so many times as long as its rest is torn; 0: 4
+    double grip; size_t firm;                         // how the walls from the `firm`-th on and the posts rub; 0: as all does, `friction`
+    double led;                                       // in how many seconds what is led is there
 } ClothRules;
 
 enum { FELL = 0, BURST = 1, TORN = 2, STOPPED = 3, NOT_CLOTH = 4 };
-typedef struct { uint32_t what, point; double seconds, t, by; double speed[2]; D3 where; size_t steps; } ClothFell;
+/// `away`: how far from its place what was led still is, the furthest, and which point that is.
+typedef struct { uint32_t what, point, late; double seconds, t, by, away; double speed[2]; D3 where; size_t steps; } ClothFell;
 
 ClothFell cloth_fall(const ClothBody *b, const ClothRules *r);
 
@@ -57,6 +64,8 @@ void cloth_pulled(ClothPull *o, D3s x, D3s v, double slow, double fastest);
 // ---- apart.c: cloth that cannot go through itself
 typedef struct Apart Apart;
 Apart *apart_new(Mem *m, size_t n, Tris tris, Edges seams, double apart, double step, unsigned threads);
+/// From face `first` on they stand still, are never looked at against each other, and are kept `off` from the rest, with so much rub.
+void apart_posts(Apart *a, size_t first, double off, double rub);
 bool apart_start(Apart *a, D3s x);     // false: it lies too far apart to be looked at
 void apart_push(Apart *a, D3s was, D3s x, Reals w, double rub);
 void apart_stop(Apart *a, D3s was, D3s x);

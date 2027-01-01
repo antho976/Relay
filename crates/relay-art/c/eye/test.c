@@ -155,6 +155,9 @@ static const Put PUT[] = {
     {"an axle through a wheel", NULL},
     {"a strap that lies on a pouch", NULL},
     {"a beam through a wall of a house", NULL},
+    {"a pole whose end comes up through a cloth", "goes through Pine (blue), and its end stands"},
+    {"a pole that ends under a cloth", NULL},
+    {"a pole that ends in front of a cloth", NULL},
 };
 enum { PUTS = sizeof PUT / sizeof *PUT, PUT_AT = 20 };       // PUT_AT: its shapes in `thing`
 static void leaned(Heap *h, size_t from, V3 about, float by) {
@@ -175,6 +178,22 @@ static void put(Heap *h, int which) {
         const size_t from = h->at.n;
         board(h, v3(.08f, .04f, .3f), v3(0.f, 0.f, .4f), .002f, 0, 0.f, 1);
         if (!which) leaned(h, from, v3(0.f, 0.f, .42f), .32f);
+        return;
+    }
+    if (which >= 9) {
+        // A cloth that sags a little, upright, and a pole that leans: its top end a hand out of it, short of it, or all before it.
+        enum { ROWS = 24 };
+        for (int i = 0; i < ROWS; i++) for (int j = 0; j < ROWS; j++) {
+            V3 p[4];
+            V2 uv[4];
+            for (int c = 0; c < 4; c++) { const float u = (float)(i + (c == 1 || c == 2)) / (float)ROWS, v = (float)(j + (c > 1)) / (float)ROWS; uv[c] = (V2){{u, v}}; p[c] = v3(u - .5f, .02f * cosf(u * 9.f), v * .8f + .02f); }
+            side(h, p, uv, NULL, 4, 1);
+        }
+        const size_t from = h->at.n;
+        const float by = which == 9 ? .25f : which == 10 ? .5f : -.5f;
+        board(h, v3(.03f, .03f, .7f), v3(.13f, 0.f, .4f), .003f, 0, 0.f, 1);
+        leaned(h, from, v3(.13f, 0.f, .4f), .5f);
+        for (size_t i = from; i < h->at.n; i++) h->at.p[i].c[1] += by * .48f;
         return;
     }
     if (which == 3) board(h, v3(.03f, .05f, .09f), mid, .003f, 1, 0.f, 1); else board(h, v3(.12f, .08f, .3f), mid, .003f, 1, 0.f, 1);

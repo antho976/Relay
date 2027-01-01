@@ -102,7 +102,10 @@ def ask(op, **options):
             np.savez(_real(files[-1]), **(x._arrays() if isinstance(x, Mesh) else x.arrays))
             return files[-1]
         return [file(y) for y in x] if isinstance(x, (list, tuple)) else x
+    on = options.get("on") if op == "settle" else None
     options = {k: file(v) for k, v in options.items()}
+    called = {f: f"on[{i}]" + ("" if (n := names.get(f, "Body")) == "Body" else f" ({n})") for i, f in enumerate(options["on"])} if isinstance(on, (list, tuple)) and len(on) > 1 else {}
+    names.update(called)
     try:
         a = _asked({"op": op, "root": os.path.abspath(root or "."), **{k.rstrip("_"): _plain(v) for k, v in options.items()}})
         if files and str(a.get("out", "")).endswith(".npz"):
@@ -117,7 +120,7 @@ def ask(op, **options):
     except Wrong as e:
         why = e.why
         for i, f in enumerate(files):
-            why = why.replace(f, "the mesh" if len(files) == 1 else f"mesh {i} of the ask")
+            why = why.replace(f, called.get(f) or ("the mesh" if len(files) == 1 else f"mesh {i} of the ask"))
         raise Wrong(why, e.fix) from None
     finally:
         _gone(files)
@@ -2000,6 +2003,16 @@ class Mesh:
             o.whence = np.repeat(many[:, None], 3, 1), np.tile([1., 0, 0], (len(many), 1))
         said = {k: a[k] for k in ("wrong", "s") if k in a}
         drawn = _drawn_out(o.v, o.f, o.uv) if o.uv is not None and not said.get("wrong") else None      # what went wrong before is its cause
+        if drawn and "rest" in by:          # was it cut so? Then no fall did it, and the two plans differ.
+            cut, f = by["rest"], self.f.reshape(-1)
+            if cut.shape == (len(self.f), 3, 2):
+                _, f, to = np.unique(np.c_[f, cut.reshape(-1, 2)], axis=0, return_index=True, return_inverse=True)
+                cut, whose, f = cut.reshape(-1, 2)[f], self.f.reshape(-1)[f], to.reshape(-1)
+            else:
+                whose = np.arange(len(self.v))
+            if cut.shape == (len(whose), 2) and (was := _drawn_out(np.c_[cut, np.zeros(len(cut))], f.reshape(-1, 3), self.uv)):
+                at = int(whose[was["point"]])
+                drawn = {"what": f"at {[round(float(x), 3) for x in self.v[at]]}, as it was laid, rest= cuts the cloth {was['what'].split('the cloth is ', 1)[1].split('. Fix', 1)[0]}. Fix: rest= and uv from one plan", "point": at}
         if drawn:
             said["wrong"] = [drawn]
         o.told = _shown(said)
