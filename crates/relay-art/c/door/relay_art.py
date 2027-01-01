@@ -667,6 +667,8 @@ def _made(a, parts, held, mat, keep, whole):
     flat = parts and isinstance(parts[0], str) and parts[0].startswith("cloth.")
     if "uv" in g and (flat or whole or (keep and held and (all(m.uv is not None for m in held) or any(np.ndim(x) > 1 for m in held for l in m.looks.values() for x in l.values())))):
         o.uv = g["uv"]
+    if "n" in g:                                                     # a rope's, smooth over what would be an edge of 50 degrees
+        o.n = g["n"]
     if a.get("wrong"):
         o.told = _shown({"wrong": a["wrong"]})
     if keep and len(held) == 1 and any(isinstance(x, str) and ".fewer(" in x for x in parts):
@@ -5658,8 +5660,9 @@ class _Cords:
             setattr(self, k, x[0] if one else x)
         self.r, self.wide, self.told = r, wide, told
 
-    def mesh(self, sides=8, mat="Cord"):
-        """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight."""
+    def mesh(self, sides=None, mat="Cord"):
+        """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight.
+        sides: how many round it, by itself so many that no corner shows at half a metre, 6 to 16. Twisted strands: ra.solid.rope(line, r) along its line."""
         V, F, U, N = [], [], [], []
         many = 0
         for p, out, side, along, r, wide in zip(self._p, self._out, self._side, self._along, self.r, self.wide):
@@ -5668,22 +5671,22 @@ class _Cords:
             while keep[-1] < len(p) - 1:
                 a = keep[-1]
                 b, step = a + 1, 1
-                while a + step < len(p) and step <= 32:              # as far as the line between stays within a thirtieth of its thickness, and its frame does not turn
+                while a + step < len(p) and step <= 32:              # as far as the line between stays so near, and its frame does not turn
                     d = p[a + step] - p[a]
                     q = p[a:a + step + 1] - p[a]
                     q = q - np.outer(q @ d / max(d @ d, 1e-30), d)
-                    if (q * q).sum(1).max() > (.06 * r) ** 2 or out[a] @ out[a + step] < .97:
+                    if (q * q).sum(1).max() > near ** 2 or out[a] @ out[a + step] < .97:
                         break
                     b, step = a + step, step * 2
                 keep.append(b)
             p, out, side, along = (x[keep].astype(np.float64) for x in (p, out, side, along))
             if wide > 2 * r:
-                h, t = wide / 2, np.linspace(-np.pi / 2, np.pi / 2, max(sides // 2, 3))
+                h, t = wide / 2, np.linspace(-np.pi / 2, np.pi / 2, max(round_ // 2, 3))
                 c = np.r_[np.c_[h - r + r * np.cos(t), r * np.sin(t)], np.c_[-h + r - r * np.cos(t), r * np.sin(-t)]]
                 w = np.r_[np.c_[np.cos(t), np.sin(t)], np.c_[-np.cos(t), np.sin(-t)]]
                 c, w = np.r_[[[0, -r]], c], np.r_[[[0, -1]], w]
             else:
-                t = np.arange(sides) * 2 * np.pi / sides - np.pi / 2
+                t = np.arange(round_) * 2 * np.pi / round_ - np.pi / 2
                 c = w = np.c_[np.cos(t), np.sin(t)]
                 c = c * r
             n, k = len(p), len(c)
@@ -5692,6 +5695,8 @@ class _Cords:
             u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.r_[c, c[:1]], axis=0), axis=1))]
             long_ = np.r_[along, along[-1] + np.linalg.norm(p[0] - p[-1])] if loop else along
             i, j = (x.ravel() for x in np.meshgrid(np.arange(n - (not loop)), np.arange(k), indexing="ij"))
+            near = np.clip(.0003, .02 * r, .06 * r)                  # metres it may be off: half a pixel of a screen half a metre away
+            round_ = sides or int(np.clip(np.ceil(np.pi / np.arccos(1 - min(.0003 / r, .15))), 6, 16))
             i2, j2 = (i + 1) % n, (j + 1) % k
             at = np.stack([i * k + j, i * k + j2, i2 * k + j2, i2 * k + j], 1)
             uv = np.stack([np.c_[u[j], long_[i]], np.c_[u[j + 1], long_[i]], np.c_[u[j + 1], long_[i + 1]], np.c_[u[j], long_[i + 1]]], 1)

@@ -2292,5 +2292,20 @@ def ended_of(times, capped=None):
         ra._line, ra._capped = line, cap
 told("ended once for another's limit, it is asked again", (x := ended_of(1))[0] and x[1] == 2, x)
 told("ended twice, it is told with what makes it smaller", "want of memory" in str((x := ended_of(9))[0]) and "ask again" not in x[0] and x[1] == 2, x)
+# A rope round a bend is round: no side of a strand folded along its diagonal, and only its ends are edges.
+a_ = np.linspace(0, 12, 300)
+for r_ in (.004, .012, .02):
+    m = ra.solid.rope([tuple(map(float, q)) for q in np.c_[.08 * np.cos(a_), .08 * np.sin(a_), a_ * .01]], r_)
+    g = np.cross(*(m.v[m.f[:, k]].astype(float) - m.v[m.f[:, 0]] for k in (1, 2)))
+    g /= np.maximum(np.linalg.norm(g, axis=1), 1e-20)[:, None]
+    edge_ = np.sort(np.concatenate([m.f[:, [0, 1]], m.f[:, [1, 2]], m.f[:, [2, 0]]]).astype(np.int64), 1) @ (len(m.v), 1)
+    order_ = np.argsort(edge_, kind="stable")
+    two_ = np.nonzero(edge_[order_][1:] == edge_[order_][:-1])[0]
+    bent_ = np.degrees(np.arccos(np.clip((g[order_[two_] % len(m.f)] * g[order_[two_ + 1] % len(m.f)]).sum(1), -1, 1)))
+    told("a rope's strands are not folded", np.mean(bent_ > 75) < .02 and m.n is not None and np.mean((m.n * g[:, None]).sum(-1) > .9999) < .05, (r_, len(m.f), float(np.mean(bent_ > 75))))
+
+# A cord has the more sides the thicker it is.
+many_ = [int((np.abs(ra.cords([(0, 0, 0), (.3, 0, 0)], r_, pin=[0, -1]).mesh().v[:, 0]) < .1 * r_).sum()) for r_ in (.002, .006, .02)]
+told("a thick cord has more sides", many_ == [6, 10, 16], many_)
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
