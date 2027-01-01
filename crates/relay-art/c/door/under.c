@@ -3,13 +3,15 @@
 #include "door/door.h"
 #include "groom/edge.h"
 #include "groom/strip.h"
+#include "tex/noise.h"
 
 #define CELL_ 1e-3f                                             /* metres: a piece of a hair is in all of these that it touches */
 #define BIT_ 9e-4f
 #define DOWN_ 2.6e6                                             /* so many on a m2 */
 enum { MOST_DOWN = 2500000 };
 /// The coat by the points of the skin it grows on.
-typedef struct { const Mesh *skin; Floats length, in, over, dense; V3s root, tip, lie; } Coat;
+/// over: how wide the coat thins out, in it; past: how far what is painted goes beyond it.
+typedef struct { const Mesh *skin; Floats length, in, over, past, dense; V3s root, tip, lie; } Coat;
 /// A piece of a hair, seen from out of the skin: from its middle so far each way along `way`; u: how far along the hair; high: which of those that cross lies on top.
 typedef struct { V3 at, way, root, tip; float half, u, high, wide; } Bit;
 LIST(Bit, Bits);
@@ -19,7 +21,7 @@ static float at_f(const Floats *l, const uint32_t *k, V3 on) { return AT(*l, k[0
 static V3 at_v(const V3s *l, const uint32_t *k, V3 on) { return add(add(mul(AT(*l, k[0]), on.c[0]), mul(AT(*l, k[1]), on.c[1])), mul(AT(*l, k[2]), on.c[2])); }
 /// How much of the coat is on the skin there: 0 where nothing is, 1 where it stands as it was said.
 static float covers(const Coat *c, const uint32_t *k, V3 on, float *in) {
-    const float over = mostf(at_f(&c->over, k, on), 1e-4f);
+    const float past = mostf(at_f(&c->past, k, on), 1e-4f), wide_ = past + mostf(0.5f * at_f(&c->over, k, on), 0.01f);
     bool none = true, all = true;
     for (int q = 0; q < 3; q++) { const float x = AT(c->in, k[q]); none &= AT(c->length, k[q]) <= 0.f; all &= x >= EDGE_FAR; }
     // Thin hair colours the skin as little as it hides it.
@@ -29,7 +31,10 @@ static float covers(const Coat *c, const uint32_t *k, V3 on, float *in) {
     float d = 0.f;
     for (int q = 0; q < 3; q++) { const float x = AT(c->in, k[q]); d += on.c[q] * (x >= EDGE_FAR ? AT(c->length, k[q]) > 0.f ? 0.06f : -0.06f : x); }
     *in = d;
-    return withinf((d + over) / (1.3f * over), 0.f, 1.f) * hides;
+    // Frayed, as hair ends: here it goes further, there less.
+    const V3 p = at_v(&c->skin->at, k, on);
+    const float frayed = 0.5f * noise_smooth(mul(p, 1.f / 0.012f), 73, (Wrap){{0, 0, 0}}) + 0.3f * noise_smooth(mul(p, 1.f / 0.004f), 74, (Wrap){{0, 0, 0}});
+    return withinf((d + past * (1.f + 0.7f * frayed)) / wide_, 0.f, 1.f) * hides;
 }
 static void under_some(void *of, size_t from, size_t to) {
     Work *w = of;
@@ -49,8 +54,9 @@ static void under_some(void *of, size_t from, size_t to) {
         if (!(is > 0.f)) continue;
         const V3 root = at_v(&c->root, k, on), tip = at_v(&c->tip, k, on);
         // Deep under a coat it is dark; where that runs out the light is on it.
-        const float tint = ease(is) * 0.92f;
-        V3 hue = lerp(root, tip, mix(0.9f, 0.3f, ease((is - 0.7f) / 0.3f)));
+        // Beyond it single hairs lie on the skin and no colour, or it is a smear; and short hair is thin, the skin is seen through it.
+        const float tint = ease((is - 0.4f) / 0.6f) * mix(0.55f, 0.92f, ease(at_f(&c->length, k, on) / 0.012f));
+        V3 hue = lerp(root, tip, mix(0.8f, 0.3f, ease((is - 0.7f) / 0.3f)));
         float much = tint, high = 0.f, best = -1.f;
         int32_t key[3];
         // The coat may grow on a coarser skin than is painted: the down is looked for on that.
@@ -67,7 +73,7 @@ static void under_some(void *of, size_t from, size_t to) {
                 const float lit = withinf(1.4f - side / wide, 0.f, 1.f) * withinf(x->wide * (1.f - 0.5f * x->u) / wide * 1.6f, 0.7f * (1.f - 0.6f * x->u), 1.f);
                 if (!(lit > 0.02f) || lit * (0.4f + x->high) < best) continue;
                 best = lit * (0.4f + x->high);
-                hue = lerp(lerp(root, tip, 0.4f), mul(lerp(x->root, x->tip, mix(0.55f, 1.f, x->u)), mix(0.8f, 1.35f, x->high)), lit);
+                hue = lerp(hue, mul(lerp(x->root, x->tip, mix(0.8f, 1.f, x->u)), mix(0.8f, 1.35f, x->high)), lit);
                 much = mostf(tint, lit);
                 high = 1.1e-4f * lit * (0.5f + 0.5f * x->high);
             }
@@ -81,11 +87,13 @@ static void under_some(void *of, size_t from, size_t to) {
     }
 }
 /// Down over all the skin where the coat runs out, and under short hair: finer and further apart the further out.
-static void down(Mem *m, const Coat *c, const V3s *face, uint32_t seed, Bits *out) {
+static void down(Mem *m, const Coat *c, const V3s *face, uint32_t seed, float px, Bits *out) {
     const size_t many = c->skin->corners.n / 3;
+    // Where a pixel is wider than a hair each is drawn as wide as one: as many as there are would be paint.
+    const double most_ = DOWN_ * (double)leastf(1.6e-4f / px, 1.f);
     double all = 0.;
     for (int turn = 0; turn < 2; turn++) {
-        const double each = turn ? DOWN_ * least(1., (double)MOST_DOWN / most(all * DOWN_, 1.)) : 0.;
+        const double each = turn ? most_ * least(1., (double)MOST_DOWN / most(all * most_, 1.)) : 0.;
         double owed = 0.;
         for (size_t t = 0; t < many; t++) {
             const uint32_t *k = SPAN(c->skin->corners, t * 3, 3);
@@ -97,7 +105,7 @@ static void down(Mem *m, const Coat *c, const V3s *face, uint32_t seed, Bits *ou
             if (!(is > 0.f) || (in > 1.5f * at_f(&c->over, k, mid) + 0.004f && long_ > 0.015f)) continue;
             const double area = (double)len(cross(sub(x.p[1], x.p[0]), sub(x.p[2], x.p[0]))) / 2.;
             // What strips hide needs few; what is seen at the rim all of them.
-            const double area_ = in < 1.2f * at_f(&c->over, k, mid) ? area : 0.12 * area;
+            const double area_ = in < mostf(1.2f * at_f(&c->over, k, mid), 0.012f) ? area : 0.12 * area;
             if (!turn) { all += area_; continue; }
             owed += area_ * each;
             for (uint32_t i = 0; owed >= 1.; i++, owed -= 1.) {
@@ -107,7 +115,7 @@ static void down(Mem *m, const Coat *c, const V3s *face, uint32_t seed, Bits *ou
                 if (a + b > 1.f) { a = 1.f - a; b = 1.f - b; }
                 const V3 on = v3(1.f - a - b, a, b);
                 const float here = covers(c, k, on, &in);
-                if (OWN(3) > ease(1.15f * here)) continue;
+                if (OWN(3) > powf(here, 1.7f)) continue;
                 V3 way = c->lie.n ? at_v(&c->lie, k, on) : v3(0.f, 0.f, -1.f);
                 way = flat_on(way, up);
                 if (len(way) < 1e-3f) way = flat_on(v3(0.31f, 0.2f, -0.9f), up);
@@ -116,7 +124,7 @@ static void down(Mem *m, const Coat *c, const V3s *face, uint32_t seed, Bits *ou
                 V3 side = cross(up, way), p = add(add(mul(x.p[0], on.c[0]), mul(x.p[1], on.c[1])), mul(x.p[2], on.c[2]));
                 way = unit(add(way, mul(side, 0.9f * (OWN(4) + OWN(5) - 1.f))));
                 side = cross(up, way);
-                const float far = mix(0.0016f, 0.0055f, here) * mix(0.6f, 1.3f, OWN(6)), bend = 0.8f * (OWN(7) - 0.5f), wide = 0.5f * mix(6e-5f, 1e-4f, here), high = OWN(8);
+                const float far = mix(0.0025f, 0.0065f, here) * mix(0.6f, 1.4f, OWN(6)), bend = 0.8f * (OWN(7) - 0.5f), wide = 0.5f * mix(6e-5f, 1e-4f, here), high = OWN(8);
                 const V3 root = at_v(&c->root, k, on), tip = at_v(&c->tip, k, on);
 #undef OWN
                 const int steps = (int)between(place((double)(far / BIT_)) + 1, 1, 12);
@@ -152,8 +160,7 @@ const char *door_under(Door *d) {
     const ImportArray *dense = door_array(m, of, "density", n, 1, 1, &why);
     if (why) return why;
     for (size_t i = 0; i < n && dense; i++) PUSH(m, c.dense, withinf((float)import_at(dense, i, 0, 0), 0.f, 1.f));
-    for (size_t i = 0; i < n && past > 0.; i++) AT(c.over, i) = (float)past;
-    for (size_t i = 0; i < n && !(past > 0.); i++) AT(c.over, i) = mostf(AT(c.over, i), 0.012f);
+    for (size_t i = 0; i < n; i++) PUSH(m, c.past, past > 0. ? (float)past : withinf(0.25f * AT(c.over, i), 0.004f, 0.009f));
     const struct { const char *name; V3s *to; } V[] = {{"root", &c.root}, {"tip", &c.tip}, {"lie", &c.lie}};
     for (size_t k = 0; k < 3; k++) {
         const ImportArray *a = door_array(m, of, V[k].name, n, 1, 3, &why);
@@ -196,7 +203,7 @@ const char *door_under(Door *d) {
     const Bvh tree = bvh_on(m, tris, d->threads);
     Bits pieces = {0};
     const double seed = door_real(d, "seed", 0.);
-    down(m, &c, &face, seed >= 0. && seed < 4e9 ? (uint32_t)seed : 0, &pieces);
+    down(m, &c, &face, seed >= 0. && seed < 4e9 ? (uint32_t)seed : 0, (float)px, &pieces);
     // Each in every cell it goes through or lies beside.
     V3s mids = {0};
     Ids own = {0};

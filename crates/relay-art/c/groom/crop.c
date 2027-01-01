@@ -5,15 +5,17 @@
 #include "groom/strip.h"
 #include "base/sort.h"
 
-enum { MOST_SEGS = 8, STEPS = 12, WHATS = 12, SHORT_TILES = 140, LONG_TILES = 80, LOCK_TILES = 22, BESIDE_TILES = 24, RIM = 6, HUES = 256, HUE_PX = 8, HUE_ROWS = 32, HUES_WIDE = HUES * HUE_PX, HUES_HIGH = HUE_ROWS, TURNS = 3 };
+enum { MOST_SEGS = 8, STEPS = 12, WHATS = 12, SHORT_TILES = 140, LONG_TILES = 80, LOCK_TILES = 16, BESIDE_TILES = 72, RIM = 6, HUES = 256, HUE_PX = 8, HUE_ROWS = 32, HUES_WIDE = HUES * HUE_PX, HUES_HIGH = HUE_ROWS, TURNS = 3 };
 #define CORNER_ 0.22f                                           /* radians: more than this at one corner is seen as one */
-#define FULL_ 0.9f                                             /* so many times as wide as it is are all hairs of a strip, side by side: shut it is a feather */
+#define FULL_ 0.95f                                            /* so many times as wide as it is are all hairs of a strip, side by side: shut it is a feather */
 #define LIT_ 1.8f                                              /* as weft.c: light goes from hair to hair, and less of it from strip to strip */
 /// at, way, tip: the middle of its roots, and from there to the middle and to the end of its hairs; before: how far behind the middle of its roots the first one stands.
 typedef struct { V3 at, up, way, tip, line[MOST_SEGS + 1], side[MOST_SEGS + 1]; float half[MOST_SEGS + 1], long_, before, what[WHATS]; uint32_t first, n, tile, segs; bool loose, long_one; } Card;
 LIST(Card, Cards);
 typedef struct { const GroomHairs *h; uint32_t seed; Floats long_, bends; V3s way, tip; Cards cards; GroomNear near; Ids to, own; Ids tiles; float usual, mixed; bool last, locks, curly; GroomSheets sheets; } Work;    // long_one: of one lock (skein.h); locks: there are such
 
+/// Whether its picture has as many hairs as fill it. A short strip filled is a tuft and a coat of them is spotted: that has its own hairs alone, as far as they lie.
+static bool filled(const Work *w, const Card *c) { return w->locks && (c->long_one || c->long_ > 0.05f); }
 static bool of_lock(const GroomHairs *h, size_t i) { return h->lock.n && AT(h->lock, i) != UINT32_MAX; }
 /// How much of a coat it is one of: 1 but where that runs out.
 static float whole_at(const GroomHairs *h, size_t i) { return h->fade.n ? AT(h->fade, i) : 1.f; }
@@ -240,7 +242,7 @@ static void shape_some(void *of, size_t from, size_t to) {
                 float half;
                 on_card(c, along, &at, &side, &half);
                 const float far = fabsf(dot(sub(line_at(p, k, 1.f, t), at), side)) + 0.6f * AT(h->wide, x);
-                if (w->locks) PUSH(&own, fars, far);
+                if (filled(w, c)) PUSH(&own, fars, far);
                 else for (uint32_t s = 0; s <= c->segs; s++) if (fabsf(on - (float)s) < 0.75f) c->half[s] = mostf(c->half[s], far);
             }
         }
@@ -310,10 +312,12 @@ LIST(Turn, Turns_);
 static int in_turn(const void *a, const void *b) { const Turn *x = a, *y = b; return x->by < y->by ? -1 : x->by > y->by ? 1 : x->i < y->i ? -1 : x->i > y->i; }
 /// On a strip of long hair there are as many as fill it, each as fine as its picture can have it: a thousand hairs to a strip are more than are ever made, so between two of them that end
 /// near each other lie others.
+/// How wide a hair is drawn on a filled strip: thick ones were asked for to hide the skin, which it does by their number, and are noodles from near.
+static float drawn_wide(float wide_) { return wide_ <= 1.1e-4f ? wide_ : 1.1e-4f + 0.25f * (wide_ - 1.1e-4f); }
 static void beside(Mem *own, const Work *w, const Card *c, float thin, Turns_ *order) {
     const size_t n = order->n;
     float fade = 0.f, hair = 0.f, far = 0.f;
-    for (uint32_t q = 0; q < c->n; q++) { fade += whole_at(w->h, AT(w->own, c->first + q)) / (float)c->n; hair += thin * AT(w->h->wide, AT(w->own, c->first + q)) / (float)c->n; }
+    for (uint32_t q = 0; q < c->n; q++) { fade += whole_at(w->h, AT(w->own, c->first + q)) / (float)c->n; hair += thin * drawn_wide(AT(w->h->wide, AT(w->own, c->first + q))) / (float)c->n; }
     // By how far they are spread where they have come together, or there they would be shut.
     for (uint32_t q = 0; q < c->n; q++) {
         const uint32_t x = AT(w->own, c->first + q);
@@ -322,7 +326,7 @@ static void beside(Mem *own, const Work *w, const Card *c, float thin, Turns_ *o
         on_card(c, 0.6f * AT(w->long_, x), &at, &side, &half);
         far += fabsf(dot(sub(line_at(SPAN(w->h->at, (size_t)x * w->h->n, w->h->n), w->h->n, 1.f, 0.6f), at), side)) / (float)c->n;
     }
-    const size_t want = between(place((double)(FULL_ * leastf(4.f * far, 2.f * c->half[0]) / mostf(hair, 1e-5f) * sq(fade))), 14, 900);
+    const size_t want = between(place((double)((c->long_one ? FULL_ : 0.7f * FULL_) * leastf(4.f * far, 2.f * c->half[0]) / mostf(hair, 1e-5f) * sq(fade))), 14, 900);
     if (n < 4) return;
     // Those of it lie in no order, so the first ones are as good as any.
     if (c->long_one && n > want) { order->n = want; return; }
@@ -355,7 +359,7 @@ static void draw_some(void *of, size_t from, size_t to) {
         V3 flat = flat_on(c->tip, c->up);
         flat = len(flat) > 1e-9f ? unit(flat) : cross(c->up, c->side[0]);
         // So many lie on it that each may be as fine as hair is, if nobody said how thick.
-        const float thin = w->locks && h->full > 0.f ? 0.6f : 1.f;
+        const float thin = filled(w, c) && h->full > 0.f ? 0.6f : 1.f;
         Turns_ order = {0};
         for (uint32_t q = 0; q < c->n; q++) {
             const uint32_t x = AT(w->own, c->first + q);
@@ -365,7 +369,7 @@ static void draw_some(void *of, size_t from, size_t to) {
             on_card(c, 0.5f * AT(w->long_, x), &at, &side, &half);
             PUSH(&own, order, ((Turn){dot(sub(line_at(p, k, 1.f, 0.5f), at), c->up), x, x, 0.f}));
         }
-        if (w->locks) beside(&own, w, c, thin, &order);
+        if (filled(w, c)) beside(&own, w, c, thin, &order);
         qsort(order.p, order.n, sizeof *order.p, in_turn);
         for (size_t o = 0; o < order.n; o++) {
             const uint32_t x = AT(order, o).i;
@@ -383,16 +387,16 @@ static void draw_some(void *of, size_t from, size_t to) {
                 float half;
                 if (is->with != x) mine = lerp(mine, line_curve(p2, k, 1.f, v), is->part);
                 on_card(c, along, &at, &side, &half);
-                const float across = dot(sub(mine, at), side) / half, in = w->locks ? across / powf(1.f + sq(sq(across)), 0.25f) : withinf(across, -1.1f, 1.1f);
+                const float across = dot(sub(mine, at), side) / half, in = filled(w, c) ? across / powf(1.f + sq(sq(across)), 0.25f) : withinf(across, -1.1f, 1.1f);
                 const V2 now = {{(float)RIM + wide_ * (0.5f + 0.5f * in), (float)RIM + high * (along + c->before) / whole_}};
                 if (j && now.c[1] < (float)s->high - 1.f) {
                     // Little light gets down to where they grow.
-                    const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), thick = 0.5f * AT(h->wide, x) * thin * 0.5f * wide_ / half;
+                    const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), thick = 0.5f * (filled(w, c) ? drawn_wide(AT(h->wide, x)) : AT(h->wide, x)) * thin * 0.5f * wide_ / half;
                     // That is in its light and not in its colour too: what draws it reckons the shade of one strip on the next.
-                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), u), c->long_one ? mix(0.5f, 1.45f, id) : 1.f), whole_at(h, x)), .light = light, .id = w->locks ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
+                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), u), filled(w, c) ? mix(0.5f, 1.45f, id) : 1.f), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
                     const float real = thick * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f));
                     // What is thinner than a pixel at its end is let through there, and is no blunt stick.
-                    groom_sheet_line(s, was, now, mostf(real, 0.42f), w->locks ? 1.f - 0.75f * ease((u - 0.72f) / 0.28f) : 1.f, &ink);
+                    groom_sheet_line(s, was, now, mostf(real, 0.42f), filled(w, c) ? 1.f - 0.75f * ease((u - 0.72f) / 0.28f) : 1.f, &ink);
                 }
                 was = now;
             }
@@ -622,7 +626,7 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
             Ids these = {0}, to = {0}, midst = {0}, now = {0};
             for (uint32_t i = 0; i < kept; i++) if (AT(w.cards, i).long_one == (of == 1)) { What x; memcpy(x.is, AT(w.cards, i).what, sizeof x.is); PUSH(&own, all, x); PUSH(&own, these, i); }
             if (!all.n) continue;
-            kinds(&own, &all, of ? LOCK_TILES : w.locks ? BESIDE_TILES : tall ? LONG_TILES : SHORT_TILES, with->threads, &to, &midst);
+            kinds(&own, &all, of ? these.n * 2 > kept ? 2 * LOCK_TILES : LOCK_TILES : w.locks ? BESIDE_TILES : tall ? LONG_TILES : SHORT_TILES, with->threads, &to, &midst);
             SIZED(&own, now, midst.n);
             for (size_t t = 0; t < midst.n; t++) if (AT(midst, t) != UINT32_MAX) { AT(now, t) = (uint32_t)w.tiles.n; PUSH(&own, w.tiles, AT(these, AT(midst, t))); }
             for (size_t i = 0; i < these.n; i++) AT(w.cards, AT(these, i)).tile = AT(now, AT(to, i));
@@ -635,7 +639,7 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
         for (size_t t = 0; t < w.tiles.n; t++) {
             const Card *c = &AT(w.cards, AT(w.tiles, t));
             // Long hair runs down its strip: across it a hair is to be thin, along it there is less to see.
-            const size_t wide_ = w.locks ? between(place((double)(fine * (c->long_one ? 1.2e4f : 0.6e4f) * 2.f * c->half[0])), 48, 400) : between(place((double)(fine * 90.f * powf(2.f * c->half[0] / 0.003f, 0.75f))), 40, 400), high = w.locks ? between(place((double)(fine * 3.4e3f * (c->long_ + c->before))), 100, 900) : between(place((double)(fine * 280.f * powf((c->long_ + c->before) / 0.012f, 0.6f))), 100, 900);
+            const size_t wide_ = filled(&w, c) ? between(place((double)(fine * (c->long_one ? 1e4f : 0.6e4f) * 2.f * c->half[0])), 48, 640) : between(place((double)(fine * 90.f * powf(2.f * c->half[0] / 0.003f, 0.75f))), 40, 400), high = filled(&w, c) ? between(place((double)(fine * 2.8e3f * (c->long_ + c->before))), 100, 900) : between(place((double)(fine * 280.f * powf((c->long_ + c->before) / 0.012f, 0.6f))), 100, 900);
             sum += (wide_ + 2 * RIM) * (high + 2 * RIM);
             PUSH(&own, spots, ((GroomSpot){0, 0, wide_ + 2 * RIM, high + 2 * RIM, 0}));
         }

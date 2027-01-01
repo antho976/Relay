@@ -1769,8 +1769,8 @@ class Mesh:
         return o if self.bones is None and not self.shapes else o.hung(self, _strips=True)
 
     def undercoat(self, *coats, past=None):
-        """A copy whose pictures have what of these coats, each as strands() gave it, lies on the skin itself: their colour, and down too small for strips that thins out `past` metres (by itself, as wide as the
-        coat's own edge) over the bare skin; the normal picture has it too. So nothing shows where strips begin: skin = skin.undercoat(fur, mane). For fur and hair by length=."""
+        """A copy whose pictures have what of these coats, each as strands() gave it, lies on the skin itself: their colour, and down too small for strips that thins out `past` metres (by itself, 4 to
+        9 mm) over the bare skin; the skin's own relief stays. So nothing shows where strips begin: skin = skin.undercoat(fur, mane). For fur and hair by length=."""
         for c in coats:
             if not isinstance(c, Mesh) or "grew" not in c.__dict__:
                 raise Wrong("undercoat() takes what strands() gave of fur or hair by length=, before it is joined to anything", "fur = m.strands(..); m = m.undercoat(fur); (m + fur).write(..)")
@@ -1808,14 +1808,22 @@ class Mesh:
                 return np.array(np.broadcast_to(x, (size, size) + ((x.shape[-1],) if deep else ())))
             q = np.nonzero(is_)
             color, rough = picture("color", "#808080", True), picture("rough", .6, False)
-            color[..., :3][q] = np.rint(color[..., :3][q] + (hue - color[..., :3][q]) * much[:, None])
+            # What is light and dark in the skin near by stays so under hair: its folds and pores, or the band is paint.
+            lit = np.zeros((size, size), np.float32)
+            lit[q] = color[..., :3][q].mean(1) + 4
+            there, mean = is_.astype(np.float32), lit
+            for axis in (0, 1):
+                for _ in range(2):
+                    there, mean = (_mean_round(x, max(size // 128, 2), axis) for x in (there, mean))
+            hue = hue * np.clip(lit[q] * there[q] / np.maximum(mean[q], 1e-3), .5, 1.5)[:, None] ** .8
+            color[..., :3][q] = np.rint(np.clip(color[..., :3][q] + (hue - color[..., :3][q]) * much[:, None], 0, 255))
             rough[q] = np.rint(rough[q] + (184. - rough[q]) * much)
             relief = np.zeros((size, size), np.float32)
             relief[q] = high
             down = part.dented(relief).astype(np.float32)
             normal = picture("normal", np.array([128, 128, 255], np.uint8), True)
-            w = np.where(much > 0, .85 * much, 0)[:, None]
-            x = (normal[..., :3][q] / 127.5 - 1) * (1 - w) + (down[q] / 127.5 - 1) * w
+            w = np.where(much > 0, 1, 0)[:, None]
+            x = (normal[..., :3][q] / 127.5 - 1) + (down[q] / 127.5 - 1) * w * [1, 1, 0]  # down lies on the skin's own relief
             normal[..., :3][q] = np.where(w > 0, np.rint((x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-6) * .5 + .5) * 255), normal[..., :3][q])
             look.update(color=color, rough=rough, normal=normal)
             o.looks[name] = look
@@ -5911,6 +5919,13 @@ def _large(path, jpeg):
     fix = "write(.., jpeg=92)" if jpeg is None and some > .2 * size else "smaller pictures where nobody comes near" if all_ > .5 * size else "fewer(tris=)"
     return (f"large: {path} has {size / 1e6:.0f} MB, {all_ / 1e6:.0f} of them pictures{f' ({some / 1e6:.0f} colour, roughness and metal as PNG)' if fix.startswith('write') else ''}: "
             f"over 100 MB a file GitHub refuses it. Fix: {fix}")
+
+
+def _mean_round(x, r, axis):
+    """The mean of each and the r on both sides of it along an axis."""
+    s = np.cumsum(np.pad(x, [(r + 1, r) if k == axis else (0, 0) for k in range(2)]), axis, dtype=float)
+    n = x.shape[axis]
+    return ((np.take(s, np.arange(2 * r + 1, n + 2 * r + 1), axis) - np.take(s, np.arange(n), axis)) / (2 * r + 1)).astype(np.float32)
 
 
 def _hue(who, x):
