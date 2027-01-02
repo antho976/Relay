@@ -302,6 +302,20 @@ try:
     told("jpeg= has the file smaller and the mesh and normals the same", os.path.getsize("jpg.glb") < .8 * os.path.getsize("png.glb") and off(x.v, y.v) == off(x.uv, y.uv) == off(x.looks["Iron"]["normal"], y.looks["Iron"]["normal"]) == 0
          and 0 < np.abs(x.looks["Iron"]["color"].astype(int) - y.looks["Iron"]["color"]).mean() < 5, f"{os.path.getsize('jpg.glb')} of {os.path.getsize('png.glb')}")
     told("and the program finds it as sound", [str(f)[:12] for f in ra.ask("check", path="jpg.glb").get("findings", ())] == [str(f)[:12] for f in ra.ask("check", path="png.glb").get("findings", ())], str(ra.ask("check", path="jpg.glb").get("findings", ())))
+    # What came as JPEG and nobody touched goes out as the bytes it came in as; what was painted on does not.
+    def kept_(path):
+        b = open(path, "rb").read()
+        j = json.loads(b[20:20 + int.from_bytes(b[12:16], "little")])
+        at = [(i["mimeType"], j["bufferViews"][i["bufferView"]]) for i in j["images"]]
+        return [(k, hash(b[len(b) - j["buffers"][0]["byteLength"] + v.get("byteOffset", 0):][:v["byteLength"]])) for k, v in at], ["occlusionTexture" in m for m in j["materials"]]
+    y.write("again.glb")
+    told("a JPEG goes out as it came", kept_("again.glb") == kept_("jpg.glb") and sum(k == "image/jpeg" for k, _ in kept_("again.glb")[0]) == 2, f"{kept_('again.glb')} of {kept_('jpg.glb')}")
+    y.write("worse.glb", jpeg=90)
+    told("and is no JPEG of a JPEG for a little less", kept_("worse.glb") == kept_("jpg.glb"))
+    y.looks["Iron"]["color"] = y.looks["Iron"]["color"].copy()
+    y.looks["Iron"]["color"][5, 5] ^= 3
+    y.write("painted.glb")
+    told("unless it is painted on", off(ra.read("painted.glb").looks["Iron"]["color"], y.looks["Iron"]["color"]) == 0 and sum(k == "image/jpeg" for k, _ in kept_("painted.glb")[0]) == 1)
     jp.looks["Iron"]["color"] = np.dstack([pics_, np.where(pics_[..., :1] > 90, 255, 0).astype(np.uint8)])
     jp.write("cut.glb", jpeg=92)
     told("a cut-out keeps its holes", ra.read("cut.glb").looks["Iron"]["color"].shape[2] == 4)
