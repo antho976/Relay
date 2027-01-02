@@ -1060,15 +1060,24 @@ def _nap(m, name, picture):
     return tuple(round(float(y), 4) for y in np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055))
 
 
-def _gleam(picture, name):
-    """The colour of light that was inside hair: what its picture has most of is whole, and the rest nearer to it than in the hair itself."""
-    x = _bytes(picture, f"{name}'s color")[::3, ::3] / 255.
-    x = x[x[..., 3] > .36] if x.shape[2] == 4 else x.reshape(-1, 3)
-    if not len(x):
-        return 1., 1., 1.
-    c = np.where(x[:, :3] <= .04045, x[:, :3] / 12.92, ((x[:, :3] + .055) / 1.055) ** 2.4).mean(0)
-    c = np.sqrt(c / max(c.max(), 1e-6))
-    return tuple(round(float(y), 4) for y in np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055))
+def _gleam(look, name):
+    """The two lights of hair as strips, as material()'s words (stuff/dress.c): the white one off its face, `coat`, and the one that was inside it, `sheen_color`, as strong as it is light and never grey: its
+    picture's own colour, the whole of it nearer to white. Both by the one number a maker has for how hair shines, rough: groomed hair, to .55, has both whole, and the smoother the narrower; dry or dusty hair throws
+    them every way, and from .85 has no white one left. Real hairs, dark or light, are no less bright for being dark: what is said here is the same for both. What the maker says of coat, coat_rough, ior or specular rules."""
+    x = _bytes(look["color"], f"{name}'s color")[::3, ::3] / 255.
+    there = x[..., 3] > .36 if x.shape[2] == 4 else np.ones(x.shape[:2], bool)
+    c = x[there][:, :3]
+    c = np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4).mean(0) if len(c) else np.ones(3)
+    rough = .6 if look.get("rough") is None else look["rough"]
+    if np.ndim(rough) >= 2:
+        rough = _bytes(rough, f"{name}'s rough")
+        rough = (rough[..., 0] if rough.ndim == 3 else rough)[::3, ::3] / 255.
+        rough = rough[there] if rough.shape == there.shape and there.any() else rough
+    rough = float(np.percentile(rough, 25))            # its smoother quarter is what is seen to shine; roots, deep in the coat, are rougher
+    sleek = min(max((.85 - rough) / .3, 0), 1)
+    own = {"coat": .25 * sleek, "coat_rough": .28 * min(rough / .38, 1) + 1.2 * max(rough - .55, 0), "ior": 1.9, "specular": .38 * (.4 + .6 * sleek)}
+    own = {k: round(float(own[k] if look.get(k) is None else look[k]), 4) for k in own}
+    return own, _shade(own["specular"] * np.sqrt(c / max(c.max(), 1e-6)), 5)
 
 
 class _Seen(dict):
@@ -2562,7 +2571,7 @@ class Mesh:
         .glb as <name>_Groom.abc for near by, its strips then a node of their own; lines=(k, points, 3), to a million: the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
         with hairs that fall into smaller locks and fine ends, and what else is said is by lock (lock= its width). They lie on all of this mesh: join to it what
         hair is to go round. told["wrong"]: what cannot look right, and what mends it; told["stand"]: how far the
-        hairs stand off the skin, in the middle of all, and where they lie flattest and stand most.
+        hairs stand off the skin, in the middle of all, and where they lie flattest and stand most. How it shines is rough in its looks: to .55 groomed, .8 dry or dusty.
         Combed hair as you see it, by its shape: sheets=[(k, points, 3), ..], each of lines side by side, root first, and the hair between them one body: a closed one under strips
         that lie on it in layers and are lit as it is, ends in single hairs. The last line on the first: round, as tress() gives. By sheet or for all: ends=1 (0: shut to its end, as
         plaited or tied), lock= metres, how wide its broad waves are, 0 none; fly=1 single hairs; wide= a hair; root= tip= by sheet, or an array by line in each.
@@ -3091,7 +3100,9 @@ class Mesh:
             if "sheen_color" not in mats[n] and ("sheen" in mats[n] or "like" in mats[n]) and np.ndim(mats[n].get("color")) == 3 and self.uv is not None:
                 mats[n]["sheen_color"] = _nap(self, n, mats[n]["color"])
             elif mats[n].get("strips") and not {"sheen", "sheen_color", "like"} & set(mats[n]) and np.ndim(mats[n].get("color")) == 3:
-                mats[n]["sheen_color"] = _gleam(mats[n]["color"], n)
+                own, hue = _gleam(mats[n], n)
+                own.pop("specular")
+                mats[n] = {**{k: x for k, x in mats[n].items() if k != "specular"}, **own, "sheen_color": hue}
         for x in (_unlooked(self, used, mats), _sunk(self, used), _lit_through(self, used, mats)):
             if x:
                 self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
@@ -11817,6 +11828,11 @@ def _look(m, image, raw, wraps):
                            ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
         if of in e.get(have, {}) and not (strips and "KHR_materials_specular" in e and have in _HAIR) and not (what == "through" and "sheer" in said):
             said[what] = e[have][of]
+    if strips and "KHR_materials_specular" in e and np.ndim(said.get("color")) == 3:       # what of a hair's light is not as write() has it by itself, nor had it before it went by rough, somebody said
+        own, its = _gleam(said, m.get("name", ""))[0], e.get("KHR_materials_clearcoat", {})
+        its = {"coat": its.get("clearcoatFactor", 0), **({"coat_rough": its.get("clearcoatRoughnessFactor", 0)} if its else {}), "ior": e.get("KHR_materials_ior", {}).get("ior", 1.5), "specular": e["KHR_materials_specular"].get("specularFactor", 1)}
+        if its != {"coat": .25, "coat_rough": .28, "ior": 1.9, "specular": .38}:
+            said.update({k: x for k, x in its.items() if abs(x - own[k]) > .015})
     if said.get("coat_rough") is None and said.get("coat"):
         said["coat_rough"] = 0.
     if (most := max(nap := e.get("KHR_materials_sheen", {}).get("sheenColorFactor", (0,)))) > 0:

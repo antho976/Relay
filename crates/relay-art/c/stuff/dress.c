@@ -113,19 +113,18 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
         Doc *d = one(m, "anisotropyStrength", stuff_doc_real(m, 0.85));
         SET(d, "anisotropyRotation", stuff_doc_real(m, 0.));
         SET(ext, "KHR_materials_anisotropy", d);
-        // A hair has two lights: a narrow white one off its face, and a wider one that was inside it and has its colour (sheen_color here, which a stuff without a sheen has no other
-        // use for). All of it white was a grey-mauve film over a brown coat. Together they are as strong as the one they stand for (ior 1.5), and along the coat's edge, where a
-        // plain face mirrors the whole sky, less than half of that.
-        if (s->sheen_color.is && !(s->sheen > 0.) && !(s->coat > 0.) && !s->ior.is) {
-            SET(ext, "KHR_materials_ior", one(m, "ior", stuff_doc_real(m, 1.9)));
-            d = one(m, "specularFactor", stuff_doc_real(m, 0.38));
-            SET(d, "specularColorFactor", color3(m, s->sheen_color.v));
+        // A hair has two lights: a narrow white one off its face, the coat, and a wider one that was inside it and has its colour (sheen_color here, as light as that light is strong, which
+        // a stuff without a sheen has no other use for). All of it white was a grey-mauve film over a brown coat. How much of each is the door's to say, by how rough the hair is
+        // (door/relay_art.py, _gleam); here the white one only follows each hair's own way.
+        if (s->sheen_color.is && !(s->sheen > 0.)) {
+            const D3 c = s->sheen_color.v;
+            const double top = most(most(c.c[0], c.c[1]), most(c.c[2], 1e-6));
+            d = one(m, "specularFactor", stuff_doc_real(m, round(top * 1e3) / 1e3));
+            SET(d, "specularColorFactor", color3(m, d3(c.c[0] / top, c.c[1] / top, c.c[2] / top)));
             SET(ext, "KHR_materials_specular", d);
-            d = one(m, "clearcoatFactor", stuff_doc_real(m, 0.25));
-            SET(d, "clearcoatRoughnessFactor", stuff_doc_real(m, 0.28));
             const Doc *way = stuff_doc_get(mat, "normalTexture");
-            if (object(way)) SET(d, "clearcoatNormalTexture", stuff_doc_copy(m, way));
-            SET(ext, "KHR_materials_clearcoat", d);
+            d = stuff_doc_get(ext, "KHR_materials_clearcoat");
+            if (object(way) && object(d)) SET(d, "clearcoatNormalTexture", stuff_doc_copy(m, way));
         }
     }
     if (s->ink) SET(ext, "KHR_materials_unlit", stuff_doc_object(m));
@@ -174,6 +173,7 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
     SET(stuff_doc_get(mat, "extras"), "relay", own);
 }
 
+// A strip's coat is a hair's white light and no lacquer: an engine's fur has its own (M_Art_Fur), by the same rough.
 Doc *stuff_needs(Mem *m, const RStuff *s) {
     Doc *v = one(m, "blend", stuff_doc_text(m, s->sheer > 0. || s->glass > 0. ? "translucent" : s->cut.is ? "masked" : "opaque"));
     if (stuff_two_sided(s)) SET(v, "two_sided", stuff_doc_true(m, true));
@@ -181,12 +181,12 @@ Doc *stuff_needs(Mem *m, const RStuff *s) {
     if (s->power.is || s->glow.is) SET(v, "emissive_strength", real(m, s->power.is ? s->power.v : 1.));
     if (s->live.is) SET(v, "live", living(m, &s->live.v));
     if (s->cut.is) SET(v, "cutoff", real(m, s->cut.v));
-    SET(v, "shading", stuff_doc_text(m, s->sheer > 0. ? "sheer" : s->glass > 0. ? "glass" : s->through > 0. ? "foliage" : s->soft > 0. ? "subsurface" : s->coat > 0. ? "clear_coat" : s->sheen > 0. ? "cloth" : "lit"));
+    SET(v, "shading", stuff_doc_text(m, s->sheer > 0. ? "sheer" : s->glass > 0. ? "glass" : s->through > 0. ? "foliage" : s->soft > 0. ? "subsurface" : s->coat > 0. && !s->strips ? "clear_coat" : s->sheen > 0. ? "cloth" : "lit"));
     if (s->soft > 0.) SET(v, "scatter_cm", real(m, s->soft * 100.));
     if (s->soft_on.is) SET(v, "scatter_on_tile", stuff_doc_whole(m, s->soft_on.v));
     if (s->through > 0.) SET(v, "through", real(m, s->through));
     if (s->other.is) SET(v, "other_color", color3(m, s->other.v));
-    if (s->coat > 0.) SET(v, "coat", reals(m, (double[]){r4(s->coat), r4(s->coat_rough.is ? s->coat_rough.v : 0.04)}, 2));
+    if (s->coat > 0. && !s->strips) SET(v, "coat", reals(m, (double[]){r4(s->coat), r4(s->coat_rough.is ? s->coat_rough.v : 0.04)}, 2));
     if (s->sheen > 0.) SET(v, "sheen", real(m, s->sheen));
     if (s->glass > 0.) SET(v, "ior", stuff_doc_real(m, s->ior.is ? s->ior.v : 1.5));
     if (s->bands) SET(v, "bands", stuff_doc_whole(m, s->bands));
