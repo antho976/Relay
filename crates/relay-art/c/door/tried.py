@@ -2713,5 +2713,43 @@ i_ = np.arange(40000).reshape(200, 200)
 board_ = ra.Mesh(np.float32(np.stack([u_, v_, v_ * .12 + .012 * np.exp(-((v_ - .05) / .01) ** 2)], -1).reshape(-1, 3)), np.concatenate([np.stack([i_[:-1, :-1], i_[:-1, 1:], i_[1:, 1:]], -1).reshape(-1, 3), np.stack([i_[:-1, :-1], i_[1:, 1:], i_[1:, :-1]], -1).reshape(-1, 3)]))
 o_ = board_.touched()(board_.v, np.float32(np.tile([0, 0, 1], (40000, 1)))).lies.reshape(200, 200)
 told("water lies before the rail", o_[(v_ > .06) & (v_ < .09)].mean() > 10 * o_[v_ > .12].mean(), f"{o_[(v_ > .06) & (v_ < .09)].mean():.3f} {o_[v_ > .12].mean():.4f}")
+# What is said while making names the maker's own line and the stuff, for each line and stuff anew; of a mesh that is only copied, or looked at again, it is not said twice.
+def thin_(mat):
+    return ra.surface(lambda p: np.maximum(np.abs(p[:, 0]) - .0005, np.abs(p[:, 1:]).max(1) - .05), (-.06,) * 3, (.06,) * 3, .004, mat=mat)
+
+
+ra._heard.clear()
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    w_ = [thin_(x) for x in ("Stone", "Moss")]
+    w_[0].copy().view(size=128)
+at_ = said_.getvalue().splitlines()
+told("a remark names line, caller and stuff", len(at_) == 2 and all(x.startswith("relay_art, tried.py:") and " < tried.py:" in x and f", {m}: surface: " in x for x, m in zip(at_, ("Stone", "Moss"))), at_)
+# Of numbers no thing can have, each told at once; and the sensible use of the same call is without a word.
+ball_, block_, flat_on = ra.solid.ball(.1), ra.solid.box((.6, .4, .3)), lambda q: np.c_[q, 0 * q[:, 0]]
+sk_ = lambda p: ra.balls(p, (0, 0, 0), .1)
+horn_ = lambda *z: ra.risen(sk_, lambda p: ra.strokes(p, [[(0, 0, z[0]), (0, 0, z[1])]], r=.02), at=[0, .01], high=[.003, 0])
+star_ = [(np.cos(a) * .1, np.sin(a) * .1) for a in np.arange(5) * 4 * np.pi / 5]
+few_ = np.random.default_rng(1).random((50, 3))
+for what_, call_, says_ in (
+        ("walls past each other", lambda: ball_.thicken(.11), "Fix: under 0.1"), ("walls", lambda: ball_.thicken(.01), ""), ("walls outward", lambda: ball_.thicken(-.15), ""), ("a sheet drawn out long", lambda: ra.sheet([(0, 0), (.01, 0), (.01, .01), (0, .01)], flat_on, .003).thicken(.1), ""),
+        ("a bevel that eats its faces", lambda: block_.bevel(.2), "Fix: under 0.15"), ("a large bevel", lambda: block_.bevel(.1), ""), ("a plate's rim", lambda: ra.solid.box((.5, .3, .003)).bevel(.004), ""),
+        ("bent with no points between", lambda: block_.bend(40), "m.dense(0.025)"), ("bent", lambda: block_.dense(.05).bend(40), ""), ("lumps on a bare box", lambda: block_.rough(.01, size=.1), "m.dense(0.025)"), ("lumps", lambda: block_.dense(.03).rough(.01, size=.1), ""),
+        ("taut through the air", lambda: ball_.taut([(0, -1.1, 0), (1.1, 0, 0), (0, 1.1, 0)]), "place 0 of through="), ("taut", lambda: ball_.taut([(0, -.1, 0), (.15, 0, 0), (0, .1, 0)]), ""),
+        ("four places out of turn", lambda: ra.sheet([(0, 0), (.1, .06), (.1, 0), (0, .06)], flat_on, .003), "crosses itself at [0.05, 0.03]"), ("a bow tie", lambda: ra.sheet([(0, 0), (.05, .03), (.1, .06), (.1, 0), (.05, .03), (0, .06)], flat_on, .003), ""),
+        ("a star in one line", lambda: ra.sheet(star_, flat_on, .003), "goes round twice"), ("four places", lambda: ra.sheet([(0, 0), (.1, 0), (.1, .06), (0, .06)], flat_on, .003), ""),
+        ("a horn off the skin", lambda: ra.surface(horn_(1, 1.2), (-.3,) * 3, (.3, .3, 1.4), .01), "0.88 m off it"), ("a horn", lambda: ra.surface(horn_(.05, .2), (-.3,) * 3, (.3, .3, .4), .01), ""), ("a piece without the horn's root", lambda: ra.surface(horn_(-.05, -.2), (-.3, -.3, 0), (.3, .3, .4), .01), ""),
+        ("one end holds the other", lambda: ra.strokes(few_, [(0, 0, 0), (0, 0, .05)], r=(.1, .2)), "it is a ball"), ("a cone", lambda: ra.strokes(few_, [(0, 0, 0), (0, 0, .5)], r=(.1, .2)), ""),
+        ("cracks as fine as pixels", lambda: flat_.crackle(.001, lost=.2)(p_[::4, ::4], n_[::4, ::4]), "")):
+    ra._heard.clear()
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        call_()
+    told(f"{what_}: {'told, and what to write' if says_ else 'no word'}", says_ in said_.getvalue() if says_ else not said_.getvalue(), said_.getvalue()[:300])
+try:
+    ball_.thicken(2)
+    told("refused: walls thicker than all of it", False)
+except ra.Wrong as e_:
+    told("refused: walls thicker than all of it", "t is 2 m" in str(e_), e_)
+g_ = flat_.crackle(.002, much=.3, grain=np.tile([0, 1., 0], (len(flat_.v), 1)), across=3).lines
+told("along a grain given by point", np.abs(g_[:, 1, 1] - g_[:, 0, 1]).sum() > 3 * np.abs(g_[:, 1, 0] - g_[:, 0, 0]).sum())
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
