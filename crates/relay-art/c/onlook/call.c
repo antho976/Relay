@@ -7,13 +7,13 @@
 #include "view/folder.h"
 #include "view/view.h"
 
-enum { WHOLE = 460, CLOSE = 700, LESS = 460, WIDE = 1560, HEAD = 9, KEPT = 64, WORST = 5, GREAT = 3 };
+enum { WHOLE = 460, CLOSE = 700, LESS = 460, WIDE = 1560, HEAD = 9, KEPT = 64, WORST = 5, GREAT = 3, LEAST = 3000 };
 typedef struct { size_t x, y, w, h; OnlookEye eye; } Shown;           // a panel of a sheet that can be clicked in
 LIST(Shown, Showns);
 typedef struct { const char *key; OnlookEye eye; } Stood;
 LIST(Stood, Stoods);
 /// What is known of the last looks at a file.
-typedef struct { Showns sheet; Stoods eyes, photos; const char *glow, *file; double big; } Past;      // file: which it was, by its bytes; big: its longest side then, 0 where that is not known
+typedef struct { Showns sheet; Stoods eyes, photos; const char *glow, *file, *sheets; double big; OnlookReach reach; } Past;      // sheets: the file they were last drawn of; file: which it was, by its bytes; big: its longest side then, 0 where that is not known
 typedef struct { const char *path; PlateOf is; bool has; OnlookEye eye; float piece[4]; bool cut; } Photo;
 
 // ---- what is kept of a look
@@ -34,8 +34,19 @@ static bool eye_read(const Json *j, OnlookEye *e) {
     *e = (OnlookEye){.from = v3(x[0], x[1], x[2]), .to = v3(x[3], x[4], x[5]), .roll = x[6], .lens = x[7], .size = {(uint32_t)withinf(x[8], 0.f, 1e6f), (uint32_t)withinf(x[9], 0.f, 1e6f)}, .part = {x[10], x[11], x[12], x[13]}};
     return e->lens > .5f && e->lens < 5000.f && e->size[0] && e->size[1] && len(sub(e->from, e->to)) > 1e-7f && e->part[0] >= 0.f && e->part[1] >= 0.f && e->part[2] <= 1.f && e->part[3] <= 1.f && e->part[2] - e->part[0] > 1e-4f && e->part[3] - e->part[1] > 1e-4f;
 }
+/// How far off it is first seen and how near one comes: [4, .5].
+static bool reach_read(const Json *j, OnlookReach *r) {
+    double x, y;
+    char *end;
+    // `sheets=4,.5` as a command line has it: a text, for no JSON begins with a point.
+    if (j->kind == JSON_TEXT && j->n && j->n < 40) { char t[41] = {0}; copy(t, j->text, j->n); x = strtod(t, &end); if (end == t || *end != ',') return false; const char *at = end + 1; y = strtod(at, &end); if (end == at || *end) return false; }
+    else if (j->kind != JSON_LIST || j->n != 2 || !json_f64(json_at(j, 0), &x) || !json_f64(json_at(j, 1), &y)) return false;
+    if (!(x >= .05 && x < 1e4 && y >= .02 && y <= x)) return false;
+    *r = (OnlookReach){(float)x, (float)y};
+    return true;
+}
 static Past past_of(Mem *m, const char *root, const char *rel) {
-    Past p = {.glow = "", .file = ""};
+    Past p = {.glow = "", .file = "", .sheets = ""};
     Json j;
     bool is;
     const char *why;
@@ -45,6 +56,8 @@ static Past past_of(Mem *m, const char *root, const char *rel) {
     if (!json_f64(json_get(&j, "big"), &p.big) || !(p.big > 0.)) p.big = 0.;
     if (g->kind == JSON_TEXT) p.glow = SAY("%.*s", (int)g->n, g->text);
     if (json_get(&j, "file")->kind == JSON_TEXT) p.file = SAY("%.*s", (int)json_get(&j, "file")->n, json_get(&j, "file")->text);
+    if (json_get(&j, "sheets")->kind == JSON_TEXT) p.sheets = SAY("%.*s", (int)json_get(&j, "sheets")->n, json_get(&j, "sheets")->text);
+    (void)reach_read(json_get(&j, "reach"), &p.reach);
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n && i < KEPT; i++) {
         const Json *o = json_at(l, i), *at = json_get(o, "at");
         uint64_t x[4];
@@ -90,6 +103,8 @@ static bool past_put(Mem *m, const char *root, const char *rel, const Past *p, c
     stuff_doc_set(m, d, "glow", stuff_doc_text(m, p->glow));
     stuff_doc_set(m, d, "file", stuff_doc_text(m, p->file));
     stuff_doc_set(m, d, "big", stuff_doc_real(m, p->big));
+    stuff_doc_set(m, d, "sheets", stuff_doc_text(m, p->sheets));
+    if (p->reach.seen > 0.f) stuff_doc_set(m, d, "reach", numbers(m, (float[2]){p->reach.seen, p->reach.near}, 2));
     const Bytes b = folder_text(m, d);
     return folder_write(m, root, home(m, rel, ".json"), b.p, b.n, why);
 }
@@ -342,6 +357,36 @@ static const char *aged(Mem *m, const char *root, const char *rel) {
     const double mins = (double)(time(NULL) - is.st_mtime) / 60.;
     return mins < 2. ? "" : mins < 100. ? SAY(", written %.0f minutes ago", mins) : SAY(", written %.0f hours ago", mins / 60.);
 }
+static void stages_said(const Onlook *o, Doc *v) {
+    Mem *m = o->m;
+    Doc *q = stuff_doc_object(m);
+    for (size_t i = 0; i < o->laps.n; i++) stuff_doc_set(m, q, o->laps.p[i].what, stuff_doc_real(m, round(o->laps.p[i].secs * 1e4) / 1e4));
+    stuff_doc_set(m, v, "stages", q);
+}
+static const char *key_said(Mem *m, const OnlookModel *a) { const char *t = ""; for (size_t i = 0; i < 12; i++) t = SAY("%s%02x", t, a->key[i]); return t; }
+/// Both sheets into `v`: where they lie, what the near one is of, and that nothing here has judged it.
+static bool sheets(Onlook *o, const OnlookModel *a, const char *rel, Past *past, Doc *v) {
+    Mem *m = o->m;
+    const char *root = o->with->root, *then = NULL, *why;
+    const OnlookReach r = onlook_reach(a, past->reach);
+    const OnlookModel *b = NULL;
+    SinceAt at;
+    bool is = false;
+    // Without a version of before, or one that can be read, it is shown alone.
+    if (since_then(m, o->star, root, rel, "before", &at, &then, &is, &why) && is) { b = onlook_model(o, at.root, at.rel); if (b == a) b = NULL; }
+    Doc *near_ = stuff_doc_list(m);
+    const SeePaper whole = onlook_stranger(o, a, b, r), near = onlook_closest(o, a, r, near_);
+    const Bytes one = see_png(m, &whole), two = see_png(m, &near);
+    const char *to[2] = {home(m, rel, "-whole.png"), home(m, rel, "-near.png")};
+    if (!folder_write(m, root, to[0], one.p, one.n, &o->why) || !folder_write(m, root, to[1], two.p, two.n, &o->why)) return false;
+    past->sheets = key_said(m, a);
+    stuff_doc_set(m, v, "whole", stuff_doc_text(m, to[0]));
+    stuff_doc_set(m, v, "nearest", stuff_doc_text(m, to[1]));
+    stuff_doc_set(m, v, "patches", near_);
+    stuff_doc_set(m, v, "unjudged", stuff_doc_text(m, SAY("form, proportion, what holds it, whether one believes it: look at both pictures%s%s", onlook_bare(a) ? "; it has no paint yet, now its form is cheap to change" : "", past->reach.seen > 0.f ? "" : SAY(" (seen from %.2g m, nearest %.2g: sheets=[%.2g, %.2g] says others)", (double)r.seen, (double)r.near, (double)r.seen, (double)r.near))));
+    onlook_lap(o, "sheets written");
+    return true;
+}
 static Doc *look(Onlook *o, const Json *req) {
     static const float WAYS[3][2] = {{38.f, 16.f}, {-90.f, 6.f}, {-142.f, 16.f}};
     static const char *const NAMES[3] = {"3/4", "right", "3/4 back right"};
@@ -369,6 +414,19 @@ static Doc *look(Onlook *o, const Json *req) {
     if (!a->noted) since_note(root, rel, &files);
     a->noted = true;
     onlook_lap(o, "version kept");
+    const Json *both = json_get(req, "sheets");
+    OnlookReach reach = {0};
+    if (both->kind != JSON_NULL && both->kind != JSON_TRUE && both->kind != JSON_FALSE && !json_is(both, "new") && !reach_read(both, &reach)) return folder_fail(m, "sheets is true, or from how many metres it is first seen and how near one comes: [4, .5]");
+    // `new`, as `check` asks: nothing of a file they were made of already, or of a trial of some few triangles.
+    if (both->kind == JSON_TRUE || json_is(both, "new") || reach.seen > 0.f) {
+        Past past = past_of(m, root, rel);
+        Doc *v = stuff_doc_object(m);
+        if (json_is(both, "new") && (a->body.mesh->corners.n < LEAST || !strcmp(past.sheets, key_said(m, a)))) return v;
+        if (reach.seen > 0.f) past.reach = reach;
+        if (!sheets(o, a, rel, &past, v) || !past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why);
+        if (stages) stages_said(o, v);
+        return v;
+    }
     if (with->kind != JSON_NULL && with->kind != JSON_FALSE) {
         SinceAt at;
         bool is;
@@ -387,7 +445,7 @@ static Doc *look(Onlook *o, const Json *req) {
         }
     }
     if (json_get(req, "size")->kind != JSON_NULL && !(size = sized(o, a, json_get(req, "size")))) return folder_fail(m, o->why);
-    Past past = fresh ? (Past){.glow = "", .file = ""} : past_of(m, root, rel);
+    Past past = fresh ? (Past){.glow = "", .file = "", .sheets = ""} : past_of(m, root, rel);
     Photo photo = {0};
     if (!photo_of(o, req, a, rel, &past, &photo, &said)) return folder_fail(m, o->why);
     // ---- where from
@@ -512,8 +570,7 @@ static Doc *look(Onlook *o, const Json *req) {
     const bool anew = strcmp(glows, past.glow) != 0 && *glows;
     past.glow = glows;
     const double was = past.big;
-    const char *file = "";
-    for (size_t i = 0; i < 12; i++) file = SAY("%s%02x", file, a->key[i]);
+    const char *file = key_said(m, a);
     const bool same = !strcmp(file, past.file);
     past.file = file;
     past.big = (double)a->big;
@@ -558,7 +615,9 @@ static Doc *look(Onlook *o, const Json *req) {
     if (*moved) stuff_doc_set(m, v, "cameras", stuff_doc_text(m, SAY("fitted anew, for it is larger or smaller now: %s", moved)));
     if (none) stuff_doc_set(m, v, "before", stuff_doc_text(m, "there is none yet: this is the first version seen"));
     if (first.traced) stuff_doc_set(m, v, "lit", stuff_doc_text(m, SAY("%s light: a rough grey of 128 comes out about %u, %u on its lit side%s", onlook_lights[lit], SPOT(onlook_greys, lit)[0], onlook_greys[lit][1], clean ? "" : a->glass || a->glassy ? "; quick and smoothed: fine grain is lost, and dots in glass are the picture's own (clean=true has fewer)" : "; quick and smoothed, fine grain is lost: clean=true")));
-    if (stages) { Doc *q = stuff_doc_object(m); for (size_t i = 0; i < o->laps.n; i++) stuff_doc_set(m, q, o->laps.p[i].what, stuff_doc_real(m, round(o->laps.p[i].secs * 1e4) / 1e4)); stuff_doc_set(m, v, "stages", q); }
+    // Unasked, once for every file that is another: to a maker who looks at all of it in the usual way.
+    if (both->kind == JSON_NULL && !nears.n && !n && !photo.path && !b && json_get(req, "show")->kind == JSON_NULL && a->body.mesh->corners.n >= LEAST && strcmp(past.sheets, file)) { if (!sheets(o, a, rel, &past, v) || !past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why); }
+    if (stages) stages_said(o, v);
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     if (json_get(req, "inline")->kind == JSON_TRUE) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));
     return v;

@@ -1,5 +1,5 @@
 // A maker's own look at a file, by itself, for the tools that find memory errors and threads that clash (check.sh).
-//   test asks <part>   (0: a first look and the next, 1: how deep and how large, 2: what hides and ages, 3 and 4: what glows; each a run of its own) each thing that can be asked, of balls made here: what is said, how large its sheet is, what is clicked, what stays
+//   test asks <part>   (0: a first look and the next, 1: how deep and how large, 2: what hides and ages, 3 and 4: what glows, 5: the two sheets; each a run of its own) each thing that can be asked, of balls made here: what is said, how large its sheet is, what is clicked, what stays
 //   test wrong         each thing that cannot: what is said, and that the right way to ask is in it
 //   test photo         a photograph's camera is found again from places on it, by metres and by clicks
 //   test greys         a grey ball in each light comes out as onlook_greys says
@@ -9,6 +9,7 @@
 // run: asks 2
 // run: asks 3
 // run: asks 4
+// run: asks 5
 // run: wrong
 // run: photo
 // run: greys
@@ -182,9 +183,45 @@ static void glows(OnlookKept *k, size_t from) {
 }
 static void glows_0(OnlookKept *k) { glows(k, 0); }
 static void glows_2(OnlookKept *k) { glows(k, 2); }
+static void drawn_(const char *rel, size_t to[2]) {
+    char t[120];
+    uint8_t b[24];
+    snprintf(t, sizeof t, "%s/.relay-art/look/%s", top, rel);
+    FILE *f = fopen(t, "rb");
+    if (!f || fread(b, 1, sizeof b, f) != sizeof b || memcmp(b, "\x89PNG", 4)) FAIL("%s is no picture", t);
+    fclose(f);
+    for (int k = 0; k < 2; k++) to[k] = (size_t)b[16 + 4 * k] << 24 | (size_t)b[17 + 4 * k] << 16 | (size_t)b[18 + 4 * k] << 8 | b[19 + 4 * k];
+}
+/// All of it and its nearest places: by itself once for each new file, by name whenever asked, never a verdict.
+static void two_sheets(OnlookKept *k) {
+    static const char *const BAD[] = {"[4]", "[0.5,4]", "[-1,0.5]", "\"4,\"", "\"x\"", "7", "[4,0.5,1]"};
+    Mem m;
+    mem_open(&m);
+    balls(&m, "w.glb", THREE, 3, .2f);
+    const char *q = ASK("{\"path\":\"w.glb\",\"sheets\":[3,0.1]}");
+    has(q, "w_glb-whole.png", "all of it"); has(q, "w_glb-near.png", "the nearest"); hasnt(q, "\"path\"", "those two alone"); has(q, "\"A [", "its places have letters");
+    has(q, "form, proportion", "it says what nothing has judged");
+    size_t was[2], is[2];
+    drawn_("w_glb-whole.png", was); drawn_("w_glb-near.png", is);
+    if (was[0] > 1600 || was[1] < 100 || is[0] < 1400 || is[1] < 380) FAIL("the sheets are %zu x %zu and %zu x %zu", was[0], was[1], is[0], is[1]);
+    // Nothing is new: not again by itself.
+    hasnt(ASK("{\"path\":\"w.glb\"}"), "whole.png", "the same file's second look"); hasnt(ASK("{\"path\":\"w.glb\",\"sheets\":\"new\"}"), "whole.png", "nor for a check");
+    // Another version, as large: by itself, and how it was under it.
+    balls(&m, "w.glb", (const float[3][3]){{.6f, .6f, .1f}, {.6f, .05f, .05f}, {.05f, .1f, .6f}}, 3, .2f);
+    has(ASK("{\"path\":\"w.glb\",\"sheets\":\"new\"}"), "whole.png", "a new version, as check asks");
+    drawn_("w_glb-whole.png", is);
+    if (is[1] < was[1] * 3 / 2) FAIL("how it was is not under it: %zu rows, %zu before", is[1], was[1]);
+    balls(&m, "w.glb", THREE, 2, .2f);
+    has(ASK("{\"path\":\"w.glb\"}"), "whole.png", "a plain look at a new version gives both");
+    balls(&m, "w.glb", THREE, 1, .2f);
+    hasnt(ASK("{\"path\":\"w.glb\",\"sheets\":false}"), "whole.png", "not wanted"); hasnt(ASK("{\"path\":\"w.glb\",\"near\":\"b0\"}"), "whole.png", "asked for a place alone");
+    has(ASK("{\"path\":\"w.glb\",\"sheets\":\"4,.5\"}"), "whole.png", "as a command line says it");
+    for (size_t i = 0; i < sizeof BAD / sizeof *BAD; i++) has(ASK(ask_say(&m, "{\"path\":\"w.glb\",\"sheets\":%s}", SPOT(BAD, i))), "sheets is true,", SPOT(BAD, i));
+    mem_close(&m);
+}
 static int asks(int part) {
-    static void (*const PARTS[])(OnlookKept *) = {first_looks, how_large, hides, glows_0, glows_2};
-    if (part < 0 || part > 4) return 2;
+    static void (*const PARTS[])(OnlookKept *) = {first_looks, how_large, hides, glows_0, glows_2, two_sheets};
+    if (part < 0 || part > 5) return 2;
     Mem m;
     begin();
     mem_open(&m);
