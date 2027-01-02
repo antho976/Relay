@@ -984,6 +984,17 @@ def _nap(m, name, picture):
     return tuple(round(float(y), 4) for y in np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055))
 
 
+def _gleam(picture, name):
+    """The colour of light that was inside hair: what its picture has most of is whole, and the rest nearer to it than in the hair itself."""
+    x = _bytes(picture, f"{name}'s color")[::3, ::3] / 255.
+    x = x[x[..., 3] > .36] if x.shape[2] == 4 else x.reshape(-1, 3)
+    if not len(x):
+        return 1., 1., 1.
+    c = np.where(x[:, :3] <= .04045, x[:, :3] / 12.92, ((x[:, :3] + .055) / 1.055) ** 2.4).mean(0)
+    c = np.sqrt(c / max(c.max(), 1e-6))
+    return tuple(round(float(y), 4) for y in np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055))
+
+
 class _Seen(dict):
     """What a look, a check or a bake said: of the mesh as it was then, not of what is made of it."""
 
@@ -2873,6 +2884,8 @@ class Mesh:
         for n in used:
             if "sheen_color" not in mats[n] and ("sheen" in mats[n] or "like" in mats[n]) and np.ndim(mats[n].get("color")) == 3 and self.uv is not None:
                 mats[n]["sheen_color"] = _nap(self, n, mats[n]["color"])
+            elif mats[n].get("strips") and not {"sheen", "sheen_color", "like"} & set(mats[n]) and np.ndim(mats[n].get("color")) == 3:
+                mats[n]["sheen_color"] = _gleam(mats[n]["color"], n)
         for x in (_unlooked(self, used, mats), _sunk(self, used), _lit_through(self, used, mats)):
             if x:
                 self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
@@ -10843,7 +10856,7 @@ def read(path):
         o.looks[m.get("name", "Body")] = said
         for have, of, what in (("KHR_materials_transmission", "transmissionFactor", "glass"), ("KHR_materials_clearcoat", "clearcoatFactor", "coat"), ("KHR_materials_clearcoat", "clearcoatRoughnessFactor", "coat_rough"), ("KHR_materials_ior", "ior", "ior"),
                                ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
-            if of in e.get(have, {}):
+            if of in e.get(have, {}) and not (strips and "KHR_materials_specular" in e and have in ("KHR_materials_clearcoat", "KHR_materials_ior")):     # that is a hair's own light (stuff/dress.c)
                 said[what] = e[have][of]
         if (most := max(nap := e.get("KHR_materials_sheen", {}).get("sheenColorFactor", (0,)))) > 0:
             said["sheen"], said["sheen_color"] = most, tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 5) for x in (y / most for y in nap))

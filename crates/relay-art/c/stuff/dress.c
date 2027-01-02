@@ -113,6 +113,20 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
         Doc *d = one(m, "anisotropyStrength", stuff_doc_real(m, 0.85));
         SET(d, "anisotropyRotation", stuff_doc_real(m, 0.));
         SET(ext, "KHR_materials_anisotropy", d);
+        // A hair has two lights: a narrow white one off its face, and a wider one that was inside it and has its colour (sheen_color here, which a stuff without a sheen has no other
+        // use for). All of it white was a grey-mauve film over a brown coat. Together they are as strong as the one they stand for (ior 1.5), and along the coat's edge, where a
+        // plain face mirrors the whole sky, less than half of that.
+        if (s->sheen_color.is && !(s->sheen > 0.) && !(s->coat > 0.) && !s->ior.is) {
+            SET(ext, "KHR_materials_ior", one(m, "ior", stuff_doc_real(m, 1.9)));
+            d = one(m, "specularFactor", stuff_doc_real(m, 0.38));
+            SET(d, "specularColorFactor", color3(m, s->sheen_color.v));
+            SET(ext, "KHR_materials_specular", d);
+            d = one(m, "clearcoatFactor", stuff_doc_real(m, 0.25));
+            SET(d, "clearcoatRoughnessFactor", stuff_doc_real(m, 0.28));
+            const Doc *way = stuff_doc_get(mat, "normalTexture");
+            if (object(way)) SET(d, "clearcoatNormalTexture", stuff_doc_copy(m, way));
+            SET(ext, "KHR_materials_clearcoat", d);
+        }
     }
     if (s->ink) SET(ext, "KHR_materials_unlit", stuff_doc_object(m));
     if (ext->of.n) SET(mat, "extensions", ext);

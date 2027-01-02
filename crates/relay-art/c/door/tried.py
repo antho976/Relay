@@ -1010,6 +1010,14 @@ for what_, x_, n_ in (("fur", mane_, "Mane"), ("a person's", crop_, "Hair"), ("c
     told("hairs have each a light of their own, " + what_, up_.std() > 6 and abs(up_.mean() - 128) < 6, f"{up_.std():.1f} {up_.mean():.1f}")
 by_ = open(mane_.write("lit.glb")[0] if isinstance(mane_.write("lit.glb"), (list, tuple)) else "lit.glb", "rb").read()
 told("and the file says how it lies", '"KHR_materials_anisotropy"' in by_[:200000].decode("latin1") and ra.read("lit.glb").looks["Mane"]["strips"] == mane_.looks["Mane"]["strips"], "")
+# A white light off a hair's face and one in its own colour: all of it white was a grey film over a brown coat.
+two_ = next(m for m in json.loads(by_[20:20 + int.from_bytes(by_[12:16], "little")])["materials"] if m["name"] == "Mane")["extensions"]
+hue_, own_ = two_.get("KHR_materials_specular", {}).get("specularColorFactor", [1, 1, 1]), mane_.looks["Mane"]["color"][..., :3][mane_.looks["Mane"]["color"][..., 3] > 128].astype(float).mean(0)
+told("and that it has two lights, one in its own colour", max(hue_) == 1 and min(hue_) < .9 and np.argsort(hue_).tolist() == np.argsort(own_).tolist() and two_["KHR_materials_clearcoat"]["clearcoatNormalTexture"]["index"] >= 0, str((two_, own_)))
+told("read again neither is a lacquer", not {"coat", "ior", "sheen"} & set(ra.read("lit.glb").looks["Mane"]), str([k for k in ra.read("lit.glb").looks["Mane"]]))
+ra.read("lit.glb").write("lit2.glb")
+again_ = open("lit2.glb", "rb").read()
+told("and written again it has both", next(m for m in json.loads(again_[20:20 + int.from_bytes(again_[12:16], "little")])["materials"] if m["name"] == "Mane")["extensions"] == two_, "")
 # A bust that ends in a sharp edge, and a tail that hangs past it: what is nearest there looks anywhere, and the tail is not in it.
 cone_ = np.float32([[r * np.cos(a), r * np.sin(a), s * .02 * (1 - r / .1)] for s in (1, -1) for r in (1e-4, .03, .06, .09, .1) for a in np.arange(48) * np.pi / 24])
 ring_ = lambda b, i, j: [[b + j * 48 + i, b + (j + 1) * 48 + (i + 1) % 48, b + j * 48 + (i + 1) % 48], [b + j * 48 + i, b + (j + 1) * 48 + i, b + (j + 1) * 48 + (i + 1) % 48]]
