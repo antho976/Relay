@@ -756,6 +756,49 @@ static void merged(Clip *c, size_t lo, size_t mid, size_t hi, int64_t y) {
     }
 }
 static bool beside(Clip *c, const Cross *x) { return RIGHT(x->a) == x->b || A(x->a).left == x->b; }
+/// Of many crossings at one height, which is the next of two that are beside each other: as a look at each from `i` on finds it, by bits, which only the two new
+/// neighbours of a pair that has crossed change. Arcs laid over each other have some ten thousand there, and looked at one by one that took minutes.
+static size_t pair_spot(const Nexts *w, uint32_t a, uint32_t b, uint64_t *key) {
+    *key = a < b ? (uint64_t)a << 32 | b : (uint64_t)b << 32 | a;
+    size_t k = (size_t)((*key * 0x9E3779B97F4A7C15u) >> 20) & w->mask;
+    while (AT(w->key, k) != UINT64_MAX && w->key.p[k] != *key) k = (k + 1) & w->mask;
+    return k;
+}
+static void next_mark(Nexts *w, size_t i, bool is) {
+    uint64_t *b = &AT(w->bits, i / 64), *s = &AT(w->some, i / 4096);
+    if (is) { *b |= (uint64_t)1 << i % 64; *s |= (uint64_t)1 << i / 64 % 64; return; }
+    *b &= ~((uint64_t)1 << i % 64);
+    if (!*b) *s &= ~((uint64_t)1 << i / 64 % 64);
+}
+static void pair_mark(Nexts *w, uint32_t a, uint32_t b, bool is) {
+    if (a == NONE || b == NONE) return;
+    uint64_t key;
+    const size_t k = pair_spot(w, a, b, &key);
+    if (w->key.p[k] == key && AT(w->at, k) != NONE) next_mark(w, w->at.p[k], is);
+}
+static void nexts_of(Clip *c, const Crosses *all, Nexts *w) {
+    w->n = all->n;
+    for (w->mask = 255; w->mask < all->n * 2; w->mask = w->mask * 2 + 1) {}
+    SIZED(c->mem, w->bits, all->n / 64 + 1);
+    SIZED(c->mem, w->some, all->n / 4096 + 1);
+    SIZED(c->mem, w->key, w->mask + 1);
+    SIZED(c->mem, w->at, w->mask + 1);
+    FILL(w->bits, 0);
+    FILL(w->some, 0);
+    FILL(w->key, UINT64_MAX);
+    for (size_t i = 0; i < all->n; i++) {
+        uint64_t key;
+        const size_t k = pair_spot(w, all->p[i].a, all->p[i].b, &key);
+        w->key.p[k] = key;
+        AT(w->at, k) = (uint32_t)i;
+        if (beside(c, &all->p[i])) next_mark(w, i, true);
+    }
+}
+/// The first of all that are left, `n` when there is none: those before are done, and have no bit.
+static size_t next_is(const Nexts *w) {
+    for (size_t k = 0; k < w->some.n; k++) if (w->some.p[k]) { const size_t b = k * 64 + (size_t)__builtin_ctzll(w->some.p[k]); return b * 64 + (size_t)__builtin_ctzll(AT(w->bits, b)); }
+    return w->n;
+}
 /// Every crossing up to height y, done. True: none was, and each edge knows its x there.
 static bool crossings(Clip *c, int64_t y) {
     if (c->first == NONE || RIGHT(c->first) == NONE) return false;
@@ -788,11 +831,27 @@ static bool crossings(Clip *c, int64_t y) {
         for (size_t i = 0; i < n; i++) PUSH(c->mem, c->cross2, AT(c->cross, c->rank.p[i].v));
         all = &c->cross2;
     }
+    Nexts *w = &c->nexts;
+    bool many = n > 200;
+    if (many) nexts_of(c, all, w);
     for (size_t i = 0; i < n; i++) {
         size_t j = i;
-        while (j < n && !beside(c, &all->p[j])) j++;
-        if (j < n && j > i) { Cross t = all->p[i]; all->p[i] = all->p[j]; all->p[j] = t; }
+        if (many) j = next_is(w); else while (j < n && !beside(c, &all->p[j])) j++;
+        if (j < n && j > i) {
+            Cross t = all->p[i]; all->p[i] = all->p[j]; all->p[j] = t;
+            uint64_t key;
+            if (many) { AT(w->at, pair_spot(w, t.a, t.b, &key)) = (uint32_t)j; next_mark(w, j, false); next_mark(w, i, true); }
+        }
         Cross x = all->p[i];
+        // Two that are not beside each other cross only where none are: then the order is no order any more, and each is looked at again.
+        if (many && (many = RIGHT(x.a) == x.b)) {
+            uint64_t key;
+            const uint32_t l = A(x.a).left, r = RIGHT(x.b);
+            next_mark(w, i, false);
+            AT(w->at, pair_spot(w, x.a, x.b, &key)) = NONE;
+            pair_mark(w, l, x.a, false); pair_mark(w, x.b, r, false);
+            pair_mark(w, l, x.b, true); pair_mark(w, x.a, r, true);
+        }
         crossed(c, x.a, x.b, x.at);
         swapped(c, x.a, x.b);
         A(x.a).x = x.at.x;

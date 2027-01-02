@@ -42,6 +42,8 @@ typedef struct {
     Bands *bands;
 } Ring;
 typedef struct { Pt at; uint32_t a, b; } Cross;
+LIST(uint64_t, Marks64);
+typedef struct { Marks64 bits, some, key; Ids at; size_t n, mask; } Nexts;       // of many crossings, which are of two beside each other (sweep.c)
 typedef struct { uint32_t l, r; bool ltr; } Level;                                    // a level stretch of a ring
 typedef struct { size_t lo, hi; int64_t most; uint32_t first; } Window;               // edges out of order at the top of a step
 typedef struct { uint32_t up, first, last, next, ring; } Node;          // of the tree of rings; 0 is the root
@@ -73,7 +75,7 @@ typedef struct {
     Outs out; RingList ring;
     Heap ys; int64_t last_y; bool has_last, broken;
     int64_t bot_y;
-    Crosses cross, cross2;
+    Crosses cross, cross2; Nexts nexts;
     Ids order; Windows window; bool sorted; uint32_t tops;
     Levels seg, seg2; Edges join;
     Ranks rank, rank2;

@@ -105,6 +105,7 @@ extern const char *const LETTER_FONTS[3];
 typedef struct { const uint8_t *p; size_t n; } FontFile;
 typedef struct { FontFile serif, sans; } Fonts;
 Letters letter_regions(Mem *mem, Flats loops, const Flatwork *flat);
+Why letter_tangled(Mem *mem, Flats loops);                        // asked first of loops from outside: NULL, or why regions of them would take minutes
 /// A text's outlines (UTF-8), capitals `size` high; `align` 0 starts at x = 0, 0.5 is about it, 1 ends there.
 Why letter_written(Mem *mem, const char *text, double size, const char *font, double spacing, double align, double wide, const Fonts *fonts, const Flatwork *flat, Letters *out);
 Why letter_written_n(Mem *mem, const char *text, size_t all, double size, const char *font, double spacing, double align, double wide, const Fonts *fonts, const Flatwork *flat, Letters *out);      // of `all` bytes, a 0 among them being one more letter

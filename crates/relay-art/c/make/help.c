@@ -145,6 +145,7 @@ static bool regions(Star *s, RD2sList loops, CallRegions *out) {
     Flats l = {0};
     Flatwork flat = flatwork();
     for (size_t i = 0; i < loops.n; i++) PUSH(m, l, loops.p[i]);
+    if (!well(s, letter_tangled(m, l))) return false;
     Letters all = letter_regions(m, l, &flat);
     *out = regions_of(s, &all);
     return true;

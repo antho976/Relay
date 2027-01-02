@@ -2,16 +2,20 @@
 //   test asked <n>    n lots of outlines, crossing, nested and close by, each thing done to them; what comes out is closed and all numbers
 //   test spoilt <n>   the same with points that are no numbers, beyond all measure, on each other, or none
 //   test slices <n>   n bodies, some of them none, cut at heights of all kinds, by one thread and by four the same
+//   test tangled <n>  arcs laid over each other by the hundred (what the fuzz found in an SVG's path, n times over): in seconds, and of far more the reason why not
 //   test race <n>     n threads at once, each with outlines of its own: as when each is alone
 // run: asked 1200
 // run: spoilt 1200
 // run: slices 60
+// run: tangled 4
 // threads: slices 12
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
+#include <time.h>
 #include "flat/flat.h"
+#include "file/bytes.h"
 
 static uint32_t next(uint32_t *s) {
     *s = *s * 1664525u + 1013904223u;
@@ -133,6 +137,31 @@ static void *raced(void *of) {
     for (uint32_t i = 0; i < 30; i++) { uint64_t x = all_asked(r->seed * 100 + i, i % 2); r->h = more(r->h, &x, 8); }
     return NULL;
 }
+static uint64_t tangled(uint32_t many, size_t *refused) {
+    Mem m;
+    mem_open(&m);
+    Bytes b = {0}, d = {0};
+    Wrong w;
+    if (!file_load(&m, "../tests/fuzz/svg/2a7b07c79c96", 1 << 20, &b, &w) || b.n < 9) give_up("the path that was found is not there");
+    for (uint32_t i = 0; i < 60; i++) bytes_put(&m, &d, b.p + 1, b.n - 1);
+    Flats l = {0};
+    const Flatwork flat = flat_work(1);
+    const clock_t from = clock();
+    Why why = letter_svg_n(&m, (const char *)d.p, (b.n - 1) * many, NULL, &l);
+    if (why) give_up(why);
+    const Letters o = letter_regions(&m, l, &flat);
+    uint64_t h = 0;
+    for (size_t i = 0; i < o.n; i++) h = sum(more(h, o.p[i].outer.p, o.p[i].outer.n * sizeof(D2)), o.p[i].holes);
+    const double took = (double)(clock() - from) / CLOCKS_PER_SEC;
+    const char *slow = getenv("LONG");                       // check.sh's word for a slow machine
+    if (took > 20. * (slow && atof(slow) > 300. ? atof(slow) / 300. : 1.)) { printf("%u times over took %.0f s\n", many, took); exit(1); }
+    why = letter_svg_n(&m, (const char *)d.p, d.n, NULL, &l);
+    if (!why || !strstr(why, "million is the most")) give_up("sixty times over, and it was not refused");
+    ++*refused;
+    fprintf(stderr, "%.1f s; %s\n", took, why);
+    mem_close(&m);
+    return h;
+}
 int main(int n, char **word) {
     const char *what = n > 1 ? word[1] : "asked";
     uint32_t many = n > 2 ? (uint32_t)atoi(word[2]) : 10;
@@ -145,6 +174,7 @@ int main(int n, char **word) {
         if (x != sliced(i, 4, &no)) give_up("four threads cut otherwise than one");
         h = more(h, &x, 8);
     }
+    else if (!strcmp(what, "tangled")) h = tangled(many, &refused);
     else if (!strcmp(what, "race")) {
         Racer r[16], alone;
         pthread_t t[16];
