@@ -645,6 +645,14 @@ elif of == "turns":
         for s in range(steps):
             for k in range(many): b += [i % 3, (s * 3 if k == 0 else 0) % 256, 0, (s * 4 if i % 2 and k == 0 else 0) % 256, 0] if i % 8 < 6 else [dice.randrange(256) for _ in range(5)]
         put(bytes(b + [0 + 4 + 48, 1 + 0 + 16, 4 + 32, 0, 0]))
+elif of == "cracks":
+    # A sheet, flat, folded and spoilt, with few places and with a thousand on it, a thin layer and a thick one, sound numbers and one that is none.
+    import random
+    dice = random.Random(8)
+    for i in range(48):
+        how = [0, 16, 1, 4, 32, 21][i % 6] if i > 5 else 0
+        b = [i % 48, how] + [dice.randrange(256) for _ in range(2 * (how & 3) + 2 * (how >> 2 & 3))] + ([dice.randrange(33)] if how & 32 else [])
+        put(bytes(b + [[250, 60, 5, 120][i % 4], [4, 17, 60, 250][i // 4 % 4], i] + ([[0, 1, 3, 7, 8, 16, 24, 32, 40][i % 9]] if i > 8 else [0]) + [dice.randrange(256) for _ in range(40)]))
 elif of == "door":
     # A box of twelve triangles, its arrays of every kind; one more about it; what a file with bones and one with pictures has beside it.
     import math

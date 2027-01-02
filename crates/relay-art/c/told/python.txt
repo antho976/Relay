@@ -15,23 +15,26 @@ Leather near: grain .5 to 1 mm, 2.5 pixels a mm or more; rough .55 (.35 is vinyl
   (.5: grey paint), color 150 to 195, darker goes black; dirt, rust: metal 0, rough .8, hard-edged, where ao is low
 Pictures of its own for each mat: a = m["Iron"].unwrap(2048), a.bake(the whole high), a.looks; then a + b. m[mask | ids]: those triangles
 Sooty glass is one skin: {"glass": picture, 1 clear .. 0 covered, "color": glass and soot, "rough":, "normal":, "depth": 0}. "sheer": picture, 1 nothing there
-ra.glowing(f, lo, hi, "Flame", power=12)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it. Shells show steps
+ra.glowing(f, lo, hi, "Flame", power=12)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it
 ra.lots(f, p, n, ..)  f(p, n, ..) on all threads. First rounds: twice the cell, half the picture
 by={"warts": numbers by point of high's}: yours as pictures too
+What dries cracks (paint, glaze, mud, old hide), one crack after another, never a net: k = m.crackle(.0008 thick, much=.5, grain=way, across=2, pull= weak= rub= f(p), starts=nails, lost=.1)
+  c = k(maps["p"], maps["n"]): c.line 0..1, far wide lift metres, age, plate, lost
+Wear lies where things are: w = m.touched([strap], hand=.012)(maps["p"], maps["n"]): w.touch metres to them, hand 0..1 where fingers rub, else paint and dirt stay; runs, lies: water, source=nails: rust
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 in; crumbs=.005: loose bits to 5 mm go
   again=m, only=(lo, hi): f changed only there: made anew, no seam
 Sums over places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
-  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which (a float by dice, no index): near * size is metres; scales, pits, pores; wrinkles, veins: lines, below
+  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which (a float by dice, no index): near * size is metres; scales, pits, pores; cracks, wrinkles, veins: below
   ra.strokes(p, [line (k, 3), ..], r=[by_point, ..] | one array for all, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under)   ra.outline(p2, [piece, hole])  drawn
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids; all but noise and cells: metres, below 0 inside
   ra.smin(a, b, .01) ra.smax  rounded. Of numbers it swells by r / 6 where a limb goes on in the next, a ring at the joint; of two functions of p (ra.melt) it does not: limb = ra.smin(f, g, .01), limb(p)
   ra.curve(points, .001, radii)  smooth; strokes() goes straight
   Your form is one function of p; these take and give one: head = ra.lids(head, ..), ra.wrinkles(head, ..), ra.smin(head, neck, .03)
-A living form (head, hand, haunch) by where its skin IS; balls melted together show as balls:
+A living form by where its skin IS; melted balls show as balls:
   f = ra.through({"profile": [(0, y, z), ..], "brow": [(x, y, z), ..], ..}, rough, step=.004, mirror=True)  the smoothest skin through your lines, drawn for x > 0; rough: a few balls melted: which side is out
     Lines where it turns and is deepest, rounds across: a head has 30 to 40. soft=.007 | {"brow": .007}: lets it be evened
     Then opening, carve. reach=.03: a form you have, bent only so near your lines
-Under a skin: bones, then the 8 to 15 muscles that make the outline:
+Bones, then the 8 to 15 muscles that make the outline:
   f = ra.flesh({"spine": (line, .02), "thigh_l": (line, r), ..}, {"calf": ["thigh .85 back", "shin .35 back"], "cape": ["spine 0-.4 up", "blade .1-.8 out"]},
     on={"chest": (line, [(across, over), ..]), "tail": ..}, fed=1)  a field. A place: a bone, a share of its way, front back up down out in; "thigh" is thigh_l and thigh_r, or six. ".1-.8": a line; two:
     a sheet. Large first: each lies over the last. fed: 0 starved .. 2 fat, or f(p). step=.012: a look

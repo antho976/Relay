@@ -12,6 +12,7 @@ Means for a mesh of your own. relay-art door relay_art.py writes a Python module
   clips  written from your arrays, or walks, poses, springs on your bones: clips   eyes  a clear cornea over a deep iris: eyes
   fur, hair, grass, feathers  m.strands("fur", length=by_point): comb, hair   weave, leather, stitches  art_fine: fine
   cloth that falls, straps drawn tight, rays  art_settle, art_taut, art_rays: settle
+  cracks of paint, glaze, mud  m.crackle   wear, dirt, rust where it is touched, where water runs  m.touched: python
   far versions, collision  m.write("SM_X.glb", far=[.5, .2], collide="mesh"): python   for Unreal  that .glb is ready; one of another program: art_ready("x.glb", "out/SM_X.glb"): ready
 A word after a colon is a page: art_spec("bones"), several at once: art_spec("python eyes comb"), or ask in your own words. What a stuff is in
 numbers: art_spec("oak brass soot"). By command line: relay-art view x.glb clip=Walk time=.4

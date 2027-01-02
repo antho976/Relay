@@ -1,7 +1,6 @@
 Ready rooms, goods, crowds, caves, kits, stone and roads. A wrong kind or option is answered with all there are.
 ```
 room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
-room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 3, 0)])
 room.whole("tavern", size=(8, 6))
 ```
 Rooms: room.chair sofa table desk shelf cupboard bed lamp rug kitchen things (style, kind, size=, open=, fill=, age=, seed=), style: modern medieval worn scifi. Fronts to -Y, the origin on the floor

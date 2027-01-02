@@ -16,7 +16,7 @@
 #define SUMS
 #endif
 /// Raised when a call below changes: a relay_art.py of another day then says so instead of handing over the wrong things. The same number is in relay_art.py.
-enum { SUMS_IS = 6 };
+enum { SUMS_IS = 7 };
 /// Farther than this no place may lie, nor may anything be larger.
 #define SUMS_FAR 1e9
 
@@ -82,3 +82,11 @@ SUMS int64_t sums_skin(const SumsGrid *g, const float *in, const float *ball, ui
 SUMS int64_t sums_evened(const SumsGrid *g, const float *in, double wide, float far, float *room, float *out);
 /// What a grid says at places, smooth from one to the next: that of the 27 round each. from: where its first number stands. Places outside of it, less than one and a half cells within: untouched.
 SUMS int64_t sums_within(const SumsAt *at, const SumsGrid *g, const double from[3], const float *in, float *out);
+/// Cracks as door/cracks.c answers them: bit (bits, 9), two ends and the way out of the skin there; site (sites, 3): places that say what lies where no crack is near. deep: metres, about what
+/// lies between two cracks; apart: no site is farther than that from the next. much: by bit, what it counts for in `loose`.
+typedef struct { const float *bit, *much; size_t bits; const float *site; size_t sites; double deep, apart; } SumsCracks;
+SUMS size_t sums_cracks_room(size_t bits, size_t sites);
+/// far: metres from the nearest crack on that side of the skin, as far as six `deep`, and no more than that said; which: twice its number, and one more where the place lies to the right of it; -1:
+/// none so near, and then site: the nearest of those, -1 for none. normal: the way out of the skin at each place, or NULL: a thin wall has the cracks of both its sides.
+/// loose: how free the layer is there: 1 on a long crack alone, more where two meet, less farther from it and 0 one `deep` off, with no crease where the nearest changes; what is lifted goes by that.
+SUMS int64_t sums_cracks(const SumsAt *at, const float *normal, const SumsCracks *of, void *room, float *far, int32_t *which, int32_t *site, float *loose);

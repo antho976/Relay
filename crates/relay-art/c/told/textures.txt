@@ -43,7 +43,6 @@ old_bell = [
     tex.layer(color=tex.ramp(n("fbm", .30, rough=.62, warp=.3) * .6 + n("fbm", .03, rough=.75, seed=2) * .6 - .1, ["#4a3a28", "#7d6242", "#a88a5c"]),
               rough=.45 + n("fbm", .06, rough=.65, seed=3) * .35, metal=1, height=n("fbm", .008, rough=.7, seed=4) * .0003),
     tex.layer(color="#2a251d", rough=.9, metal=0, mask=(tex.cavity(.02) + tex.mark("low") + n("fbm", .02, rough=.7, seed=5) - .5).step(.1, .8)),
-    tex.layer(color="#cfae78", rough=.3, mask=tex.edge(.006) * n("fbm", .02, rough=.7, seed=6).step(.35, .6)),
 ]
 ```
 Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape. Wear or dirt by its cause, strokes, drips: art_spec("painting"). Dirt is dark brown, never black; the brightest
@@ -64,7 +63,7 @@ tex.own("w/paint.npz", color="w/c.png", rough, metal, height, mask, clear, deep=
 tex.picture("art/in/poster.png", at=(0, -.05, 1.2), size=.6, up, dir, deep, rough, metal, glow=False)  .6 wide or
   (wide, high); a poster, a label; its clear places stay clear; glow=True: a screen. dir and deep as a stamp's
 tex.hologram("#4fd8ff", line=.012, edge=.002, faint=.2, seed)  a material: light, lines so far apart, brighter edges;
-  cells=.15 in place of line=: a shield's net. On a Figure: tex.hologram(..).add(tex.layer(alpha=1)), sheer all over
+  cells=.15 in place of line=: a shield's net
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5, seen, both)  points 2 to 5 cm apart
   how="glued"|"taped", lap=.008 (how wide), thick, color=: no thread
 Latex and the like, seen through: material("Suit", like="latex", glass=.75, depth=0), a pale color,
@@ -75,7 +74,7 @@ tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color, scale, seed)  over a ma
 Of tex.like: brick 7.5 cm a row (scale=.5 on something small). wood runs along each piece; a wide flat piece is of boards .16 m wide or as its grooves have them: boards=.1, 0 for one piece. snow= on land: art_spec("generators")
 Of tex.noise: octaves: layers of fbm and ridge. share: how many spots, grit, scratches, leaves; how wild wood, rings, knots are. wide: metres of a scratch, or a share of a
   leaf's length, a knot's ring. bricks: stretch = length, shift = row offset .5, -1 random. veins are 1 in their middle: .step(.9, .98) is a thin line, warp= folds
-  them. ridge.step(.97, 1): thin cracks. grit: .step(.58, .85) the light ones, .step(.42, .18) the dark
+  them. grit: .step(.58, .85) the light ones, .step(.42, .18) the dark
 tex.layer(level=.014)  hollows of 14 mm filled: water, wax, thick varnish (with grain="none", rough=.05)
 tex.raised(wide, by) tex.sunk(wide, by)  1 where the height so far stands `by` over, or under, what is `wide` round it   tex.room(a, b) metres outside that box
 tex.mark on land: "rock"|"soil"|"flow"|"high"; "wind"
