@@ -1736,7 +1736,7 @@ class Mesh:
         thick: metres of the layer: the plates are some 4 to 8 times as wide. much: 0 the first few cracks .. 1 all it can. shrink: how much smaller it got: paint .03, mud .1, glaze .01: the width of cracks.
         grain: which way what is under it grows, (x, y, z); across: how hard that draws across itself, for 1 along: 2.5 the cracks go with the grain, .4 across it.
         pull: how hard it is drawn, 1 as usual, more where the sun stood, 0 no layer. weak: 0 to 1 where cracks begin. starts: nails, knots, dents they begin at: meshes, or places (k, 3).
-        rough: how crooked. curl: how high rims lift, in thicknesses. lost: share of it that has fallen, first where plates are small and rub= (hands, feet, straps) is high.
+        rough: how crooked. curl: how high rims lift, in thicknesses: mud .8, flaking paint .4, hide .1, glaze 0. lost: share of it that has fallen, first where plates are small and rub= (hands, feet, straps) is high.
         thick pull weak rub: one number, one by point, or f((n, 3)), as grain may be f too. Where the mesh ends or turns sharply the layer ends."""
         return _Crackle(self, thick, much, shrink, grain, across, pull, weak, starts, rough, curl, lost, rub, seed)
 
@@ -5174,7 +5174,7 @@ class _Crackle:
         edge = np.maximum(far - wide / 2, 0)
         down = np.minimum(thick, .8 * wide) * np.minimum(1, wide / (3 * pixel)) * _soft(np.clip(1.35 * (1 - far / half), 0, 1))
         worn = np.maximum(np.minimum(.4 * wide, .35 * thick), 2 * pixel)
-        lift *= (1 - .3 * np.exp(-edge / np.maximum(.25 * thick, pixel))) + .35 * np.exp(-edge / np.maximum(.3 * thick, 2 * pixel))
+        lift *= (1 - .3 * np.exp(-edge / np.maximum(.25 * thick, pixel))) + .35 * np.minimum(1, .06 * thick / pixel) * np.exp(-edge / np.maximum(.3 * thick, 2 * pixel))
         high = np.where(on, lift * np.clip((far - .3 * wide) / np.maximum(.4 * wide, 2 * pixel), 0, 1) - down - .22 * np.minimum(wide, thick) * np.clip(1 - edge / worn, 0, 1) ** 2 * (far > wide / 2), 0).astype(np.float32)
         dark = (line * (.3 + .7 * _soft(np.clip(1.5 * (1 - far / half), 0, 1)))).astype(np.float32)
         lift[lost] = 0
