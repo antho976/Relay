@@ -2150,8 +2150,12 @@ class Mesh:
         """A copy whose triangles look the way their neighbours do, each closed body outward and an open sheet as most of it did; uv, n and all else go with those turned."""
         self.right()
         many = len(self.f)
-        _, to = np.unique(self.v + 0., axis=0, return_inverse=True)       # one point where corners meet; + 0.: no -0
-        f = to.reshape(-1)[self.f].astype(np.int64)
+        # One point where corners meet, or lie as near as sums come out: a tube's seam at 0 and at a whole turn is no edge. Rounded twice, half a step apart, so that no two fall to either side of a step.
+        v, same = _f64(self.v) / max(float(np.ptp(self.v, axis=0).max()) * 1e-6, 1e-12) if many else _f64(self.v), []
+        for by in (0, .5):
+            _, first, to = np.unique(np.floor(v + by + .25), axis=0, return_index=True, return_inverse=True)
+            same.append(first[to.reshape(-1)])
+        f = _pieces(np.stack([np.arange(len(v)), *same], 1), len(v))[self.f].astype(np.int64)
         a, b = f.T.reshape(-1), f[:, [1, 2, 0]].T.reshape(-1)
         _, e, k = np.unique(np.minimum(a, b) * len(self.v) + np.maximum(a, b), return_inverse=True, return_counts=True)
         k = np.where(a == b, 0, k[e.reshape(-1)])
@@ -4859,12 +4863,24 @@ def _off(p, lines, d, r):
     step = float(np.median(np.linalg.norm(q[i + 1] - q[i], axis=1))) if len(i) else 0.
     far, which, along, wide = strokes(q[near], lines, r, where=True, on=False)
     of = which.astype(np.int64) * 8 + np.clip(along / np.array([max(len(l) - 1, 1) for l in lines])[which] * 8, 0, 7).astype(np.int64)
-    least = np.full(8 * len(lines), np.inf)
-    np.minimum.at(least, of, far + wide)
-    at, thick = np.median(least.reshape(-1, 8), 1), np.zeros(len(lines))
+    far = far + wide
+    first = np.lexsort((far, of))
+    first = first[np.r_[True, np.diff(of[first]) > 0]]
+    least, way, thick = np.full(8 * len(lines), np.nan), np.full((8 * len(lines), 3), np.nan), np.zeros(len(lines))
+    least[of[first]] = far[first]
+    every, l = _f64(np.concatenate(lines)), which[first]
+    last = np.cumsum([len(x) for x in lines]) - 1
+    a = along[first] + (last - [len(x) - 1 for x in lines])[l]
+    k = np.minimum(a.astype(np.int64), last[l])
+    way[of[first]] = q[near[first]] - every[k] - (a - k)[:, None] * (every[np.minimum(k + 1, last[l])] - every[k])
+    least, way = least.reshape(-1, 8), (way / np.maximum(least, 1e-12)[:, None]).reshape(-1, 8, 3)
     np.maximum.at(thick, which, wide)
-    met, off = at < .25 * long, (at < .25 * long) & (at > 3 * step) & (at > .5 * thick)
-    return (int(off.sum()), float(np.median(at[off]))) if off.sum() >= 8 and off.sum() * 3 > met.sum() else None
+    whole = ~np.isnan(least).any(1)
+    at = np.where(whole, np.median(np.where(whole[:, None], least, np.inf), 1), np.inf)
+    # Certain only of thin marks that go along the skin, over or under it by the same all along: tubes, bones and what is strewn through the air lie near a skin too, and were never to be on it.
+    even = whole & (np.ptp(np.where(whole[:, None], least, 0), axis=1) < .5 * at) & (np.linalg.norm(np.where(whole[:, None, None], way, 0).mean(1), axis=1) > .8) & (thick < .05 * long)
+    met, off = at < .25 * long, (at < .25 * long) & (at > 3 * step) & (at > 1.5 * thick) & even
+    return (int(off.sum()), float(np.median(at[off]))) if off.sum() >= 8 and off.sum() * 2 > met.sum() else None
 
 
 def _laid(p, lines, d):
@@ -5439,11 +5455,12 @@ class _OnMesh:
         return ((p - self.v[i]) * self.n[i]).sum(1)
 
 
-def _line_kinds():
-    """Lines on a skin: how wide all of one is, times the width one sees; and its section, over 0 what the line is, a groove or a crest, below it what stands beside it the other way."""
+def _line_kinds(soft=0):
+    """Lines on a skin: how wide all of one is, times the width one sees; and its section, over 0 what the line is, a groove or a crest, below it what stands beside it the other way.
+    soft: how round a wrinkle's bottom is, a share of half its width."""
     u = np.abs(np.linspace(-1, 1, 257))
     end = 1 - _soft(np.clip((u - .8) / .2, 0, 1))
-    return {"wrinkles": (3.2, (np.exp(-6.4 * u) - .26 * np.exp(-1.1 * (4 * u - 2) ** 2)) * end, -.5),
+    return {"wrinkles": (3.2, (np.exp(-6.4 * (np.hypot(u, soft) - soft)) - .26 * np.exp(-1.1 * (4 * u - 2) ** 2)) * end, -.5),
             "veins": (2.2, np.exp(-(2.2 * u) ** 2) * end, .4),
             "scars": (2.6, (1 - _soft(np.clip((2.6 * u - .5) / .9, 0, 1)) - .3 * np.exp(-9 * (2.6 * u - 1.55) ** 2)) * end, -.3)}
 
@@ -5458,6 +5475,7 @@ class carve:
             raise Wrong("carve: f is a function of places, as surface() takes it, or a Mesh, not " + type(f).__name__)
         self.f, self.lo, self.hi = _OnMesh(f) if isinstance(f, Mesh) else f, *(None if x is None else _f64(x) for x in (lo, hi))
         self._new, self._laid, self._pieces, self._all = [], [], [], None
+        self._soft = None
         self._of, self._flows = [], 0                                           # of each stroke: which lines run into it, over 0, and what it was called
 
     def wrinkles(self, lines, wide, high=None, mirror=False, taper=.3, uneven=.3):
@@ -5497,6 +5515,8 @@ class carve:
                 pass
             raise Wrong(f"{kind}: {name} is one number, one for each of the {len(lines)} lines, or for each line one a point")
         wides, highs = each("wide", wide), each("high", high) if high is not None else [(None, False)] * len(lines)
+        if kind == "wrinkles" and (up_ := [float(np.min(h)) for h, _ in highs if h is not None]) and min(up_) < 0:
+            _shown({"wrong": [f"wrinkles: high={min(up_):.2g} stands out as a ridge, {-min(up_) * 1e3:.2g} mm high: below 0 is no depth here. Fix: high={-min(up_):.2g} for a groove, veins() for a ridge"]})
         drawn, self._flows = [], self._flows + 1
         low, top = np.full((len(lines), 3), np.inf), np.full((len(lines), 3), -np.inf)
         for i, (x, (w, w_), (h, h_)) in enumerate(zip(lines, wides, highs)):
@@ -6023,7 +6043,27 @@ class carve:
             raise Wrong("carve: there is no form under it: c.high(p) is how far it stands out", "ra.carve(f, lo, hi) for a field")
         if isinstance(self.f, _OnMesh):
             raise Wrong("carve: under it is a mesh, and no field", "m.v + m.point_ways() * c.high(m.v)[:, None], or low.dented(c.high(maps[\"p\"]))")
-        return np.asarray(self.f(p)) - self.high(p)
+        return np.asarray(self.f(p)) - (self._asked(_places("carve", p), self._rounded(_cell))[0] if _cell and "wrinkles" in (k for _, k in self._of) else self.high(p))
+
+    def _rounded(self, cell):
+        """All strokes as surface() takes them on cells so wide: a wrinkle ends below in a keen edge, which cells cut into a row of teeth. So its bottom is as round as they can show, and as deep."""
+        o = self._ready()
+        if self._soft is None or self._soft[0] is not o or self._soft[1] != cell:
+            section, thin = o["section"].copy(), []
+            for i, (_, kind) in enumerate(self._of):
+                if kind != "wrinkles":
+                    continue
+                k, r = int(o["start"][i]), min(1.2 * cell / max(float(np.median(self._laid[i][2])), 1e-12), .5)
+                y = _line_kinds(r)["wrinkles"][1]
+                wide, high = float(np.max(self._laid[i][2])) / 1.6, float(np.max(np.abs(self._laid[i][3])))
+                thin += [(wide, high, i)] if wide < 2.6 * cell and high > .7 * cell else []
+                section[k:k + len(y)] = y * np.sign(section[k + len(y) // 2])
+            self._soft = o, cell, {**o, "section": section}
+            if thin:
+                wide, high, i = min(thin)
+                _shown({"wrong": [f"wrinkles: a line {wide * 1e3:.2g} mm wide and {high * 1e3:.2g} deep, round {self._laid[i][0][len(self._laid[i][0]) // 2].round(3).tolist()}, is {wide / cell:.2g} cells of surface() wide: its "
+                                  f"rolls come out ragged. Fix: wide={3 * cell:.2g}, or cell={wide / 3:.2g} and fewer() after, or finer lines into the picture: low.dented(c.high(maps[\"p\"]))"]})
+        return self._soft[2]
 
 
 def wrinkles(f, lines, wide, high=None, **more):

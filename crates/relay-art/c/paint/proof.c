@@ -309,7 +309,7 @@ static void edges_told(Telling *t, Mem *own, const Floats *wides, float size) {
     if (all < (double)size * .1) return;                     // the rim of a stump
     const Places l = places_of(own, &marks, size * .15f);
     tell(t, "bake_edge", say(t->m, "%s of hard edges (turned by up to %.0f degrees) lie inside a piece of the UVs, so a bright or dark line runs along them, wider from afar: %s", metres(t->m, all), worst, where(t->m, &l, 3)),
-        p->door ? "cut the UVs there, as unwrap(size) does, or shade the edge round: normals(sharp=180)" : "cut the UVs at each hard edge and leave room there, or shade the edge round");
+        p->door ? "bake on the mesh unwrap(size) gave itself: one made anew of its v, f and uv no longer knows which edges were left uncut; a uv of your own: cut it there, or shade the edge round, normals(sharp=180)" : "cut the UVs at each hard edge and leave room there, or shade the edge round");
 }
 /// Whether one piece of the UVs lies on another as only who means it lays them: one within the other, or both along one strip of the picture. In pixels, `lo` and `hi` of each.
 static bool shared_strip(const float a[4], const float b[4]) {
@@ -368,6 +368,7 @@ static int apart(const BakeProof *p, const BakePictures *these, uint32_t fa, siz
 static void room_told(Telling *t, Mem *own, const Floats *wides, float size, const BakePictures *these, unsigned threads) {
     enum { SHOWS = 40 };
     const BakeProof *p = t->p;
+    // What unwrap() advises where its pieces are many is this (crowded() of door/lay.c).
     const int want = p->side / 512 > 2 ? (int)(p->side / 512) : 2;
     size_t twice;
     const Ids f = bake_raster(own, p->model->layout, p->side, 0, threads, &twice);
