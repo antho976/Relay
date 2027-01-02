@@ -1,11 +1,12 @@
 // Many rays at once, out of one point or from near one another: all go down the tree of fours together, so that a node is looked at once for all that
 // come into it. Two rays at a time are held against its four boxes, or a leaf's four triangles; where many are left, all against one box after another.
 #include <float.h>
-#include <emmintrin.h>
+#include <immintrin.h>
 #include "base/eight.h"
 #include "mesh/bvh.h"
 
 enum { STACK = 192 };
+#define HAIR 1e-6f                                           // as in wide.c
 typedef struct { uint32_t child, rays; float far2; } Way;
 /// All rays side by side, a number of each: where many come to a node each of its boxes is asked for all of them at once, and so are a leaf's triangles.
 typedef float F16 __attribute__((vector_size(4 * FAN)));
@@ -35,6 +36,11 @@ HOT unsigned bits_of(const U8 *m) {
     return (unsigned)(_mm_movemask_ps(x[0]) | _mm_movemask_ps(x[1]) << 4);
 }
 HOT unsigned bits_of16(const U16 *m) {
+#ifdef __AVX512F__
+    __m512i all;
+    memcpy(&all, m, sizeof all);
+    return _mm512_test_epi32_mask(all, all);
+#endif
     U8 x[2];
     memcpy(x, m, sizeof x);
     return bits_of(&x[0]) | bits_of(&x[1]) << LANES;
@@ -248,3 +254,69 @@ static void asked(const Wide *w, const V3 *o, bool apart, const V3 *dirs, size_t
 }
 void wide_bunch(const Wide *w, V3 o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]) { asked(w, &o, false, dirs, n, reach, how, out); }
 void wide_near(const Wide *w, const V3 *o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]) { asked(w, o, true, dirs, n, reach, how, out); }
+
+// ---- everything on the way of each
+typedef struct { const Wide *w; const V3 *o, *dirs; const float *far; size_t n; MeetsAt met; void *of; } AskedAll;
+/// Box and triangle are held against each ray by the sums of wide.c, `into` and `meet`: a ray comes into the same leaves as it does by itself.
+HOT void wide_all_of_body(const AskedAll *q) {
+    const Wide *w = q->w;
+    F16 o[3], d[3], per[3], end;
+    float at[FAN];
+    Goes goes[3] = {GOES_BOTH, GOES_BOTH, GOES_BOTH};
+    for (int k = 0; k < 3; k++) {
+        float a[FAN] = {0}, b[FAN] = {0}, c[FAN] = {0};
+        for (size_t i = 0; i < q->n; i++) {
+            SPOT(a, i) = q->o[i].c[k]; SPOT(b, i) = q->dirs[i].c[k];
+            const float is = SPOT(c, i) = turned(q->dirs[i].c[k], 1e-20f, 1e20f);
+            const Goes its = is < 0.f ? GOES_DOWN : GOES_UP;
+            goes[k] = !i || goes[k] == its ? its : GOES_BOTH;
+        }
+        memcpy(&o[k], a, sizeof a); memcpy(&d[k], b, sizeof b); memcpy(&per[k], c, sizeof c);
+    }
+    for (size_t i = 0; i < FAN; i++) SPOT(at, i) = i < q->n ? q->far[i] : -1.f;
+    memcpy(&end, at, sizeof end);
+    UNMADE struct { uint32_t child, rays; } stack[STACK];
+    size_t sp = 1;
+    stack[0].child = 0;
+    stack[0].rays = (1u << q->n) - 1;
+    while (sp) {
+        sp--;
+        const uint32_t here = SPOT(stack, sp).child, rays = SPOT(stack, sp).rays;
+        const Node4 *x = &AT(w->nodes, here);
+        for (int l = 0; l < 4; l++) {
+            const uint32_t child = x->child[l];
+            if (child == NO_CHILD) continue;
+            F16 t0 = {0.f}, t1 = end;
+            for (int k = 0; k < 3; k++) {
+                const F16 u = (x->lo[k].c[l] - o[k]) * per[k], v = (x->hi[k].c[l] - o[k]) * per[k];
+                if (goes[k] == GOES_UP) { t0 = MORE16(u, t0); t1 = LESS16(v, t1); }
+                else if (goes[k] == GOES_DOWN) { t0 = MORE16(v, t0); t1 = LESS16(u, t1); }
+                else { const U16 down = (U16)(per[k] < 0.f); t0 = MORE16(PICK16(down, v, u), t0); t1 = LESS16(PICK16(down, u, v), t1); }
+            }
+            const U16 yes = (U16)(t0 <= t1 * 1.0000005f) & ~(U16)(t0 > end);
+            const unsigned in = bits_of16(&yes) & rays;
+            if (!in) continue;
+            if (!(child & LEAF_BIT)) { SPOT(stack, sp).child = child; SPOT(stack, sp).rays = in; sp++; continue; }
+            const Leaf4 *y = &AT(w->leaves, child & WHICH_LEAF);
+            for (uint32_t lane = 0; lane < (child >> 28 & 7) && lane < 4; lane++) {
+                float e[3], f[3], ts[FAN];
+                F16 s[3];
+                for (int k = 0; k < 3; k++) { e[k] = y->edges[0][k].c[lane]; f[k] = y->edges[1][k].c[lane]; s[k] = o[k] - y->corner[k].c[lane]; }
+                const F16 p0 = d[1] * f[2] - d[2] * f[1], p1 = d[2] * f[0] - d[0] * f[2], p2 = d[0] * f[1] - d[1] * f[0];
+                const F16 q0 = s[1] * e[2] - s[2] * e[1], q1 = s[2] * e[0] - s[0] * e[2], q2 = s[0] * e[1] - s[1] * e[0];
+                const F16 inv = 1.f / (e[0] * p0 + e[1] * p1 + e[2] * p2);
+                const F16 t = (f[0] * q0 + f[1] * q1 + f[2] * q2) * inv, u = (s[0] * p0 + s[1] * p1 + s[2] * p2) * inv, v = (d[0] * q0 + d[1] * q1 + d[2] * q2) * inv;
+                const U16 on = (U16)(u >= -HAIR) & (U16)(v >= -HAIR) & (U16)(u + v <= 1.f + HAIR) & (U16)(t > 0.f) & (U16)(t < end);
+                unsigned bits = bits_of16(&on) & in;
+                if (!bits) continue;
+                memcpy(ts, &t, sizeof ts);
+                for (; bits; bits &= bits - 1) { const int i = __builtin_ctz(bits); q->met(q->of, (size_t)i, SPOT(ts, i), y->ids[lane]); }
+            }
+        }
+    }
+}
+TWICE(wide_all_of, (const AskedAll *q), (q))
+void wide_all(const Wide *w, const V3 *o, const V3 *dirs, const float *far, size_t n, MeetsAt met, void *of) {
+    if (n > FAN) give_up("more rays than a fan has");
+    if (w->leaves.n && n) wide_all_of(&(AskedAll){w, o, dirs, far, n, met, of});
+}

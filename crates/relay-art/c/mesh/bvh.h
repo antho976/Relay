@@ -87,6 +87,9 @@ typedef enum { BUNCH_FAR, BUNCH_WHICH, BUNCH_ANY } BunchHow;
 void wide_bunch(const Wide *w, V3 o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]);
 /// The same of rays that each have their own point, `o` as many as `dirs`: worth it when they lie near one another and go much the same way.
 void wide_near(const Wide *w, const V3 *o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]);
+/// All that each of up to FAN such rays meets before its own `far`, in no order: what `wide_passes` asks about, by the same sums.
+typedef void (*MeetsAt)(void *of, size_t ray, float t, uint32_t tri);
+void wide_all(const Wide *w, const V3 *o, const V3 *dirs, const float *far, size_t n, MeetsAt met, void *of);
 size_t wide_bytes(const Wide *w);
 /// All triangles that come within `reach` of a place, side by side, for many short rays there; false: they are more than COVE, and it holds nothing.
 enum { COVE = 128 };
