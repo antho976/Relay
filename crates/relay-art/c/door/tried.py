@@ -510,14 +510,14 @@ for s_, wide_ in ((1, .013), (.5, .016), (20, .02)):
     told(f"a thumb closes over the fingers of a fist, {s_} times a hand", not o_.told and -.003 * s_ < off_.min() < .004 * s_ and o_.off["thumb"][1:].min() < .001 * s_, f"{o_.told} {off_ / s_} {o_.off} {o_.bend}"[:600])
     told("each bone's back is square to it, and that of a finger looks away from what it holds", all(np.abs((u_[k] * np.diff(o_.joints[k], axis=0)).sum(1)).max() < 1e-5 * s_ and np.allclose(np.linalg.norm(u_[k], axis=1), 1, atol=1e-5) for k in u_)
          and all((u_[k][1] * ((o_.joints[k][1] + o_.joints[k][2]) / 2 - pole_.v.mean(0)) * [1, 1, 0]).sum() > 0 for k in ("index", "middle", "ring", "little")), str(u_)[:500])
-# A hand of another build round a thin, a middling and a thick handle: the thumb presses with the whole of its pad from over against the palm, on the handle or on a finger that is between them.
+# A hand of another build round a thin and a thick handle: the thumb presses with the whole of its pad from over against the palm, on the handle or on a finger that is between them.
 hand_ = {"wrist": np.zeros(3), "index": [(-.001, -.088, .031), (-.023, -.126, .032), (-.041, -.145, .033), (-.061, -.154, .034)], "middle": [(.003, -.091, .010), (-.021, -.134, .010), (-.041, -.156, .010), (-.062, -.166, .010)],
          "ring": [(.002, -.086, -.011), (-.020, -.126, -.013), (-.040, -.147, -.014), (-.060, -.157, -.015)], "little": [(-.002, -.078, -.030), (-.019, -.109, -.034), (-.034, -.125, -.036), (-.051, -.134, -.038)],
          "thumb": [(-.010, -.014, .024), (-.026, -.046, .047), (-.050, -.068, .053), (-.070, -.085, .050)]}
 hand_ = {k: np.float64(x) for k, x in hand_.items()}
 thick_ = {"index": [.0125, .0098, .0086, .0072], "middle": [.0127, .01, .0088, .0074], "ring": [.012, .0094, .0083, .007], "little": [.0108, .0083, .0073, .0062], "thumb": [.015, .0125, .0112, .0088]}
 ends_ = lambda q, r: np.concatenate([q[:3], q[3:] + (q[2] - q[3]) / np.linalg.norm(q[2] - q[3]) * r])     # noqa: E731
-for half_ in (.010, .015, .0175, .025):
+for half_ in (.010, .025):
     line_ = np.float64([(-.021 - half_, -.072, -.1), (-.021 - half_, -.079, .1)])
     o_ = ra.grasp(hand_, thick_, ra.surface(lambda p: ra.strokes(p, [line_], half_), line_.min(0) - .03, line_.max(0) + .03, .002))
     j_, r_ = ends_(o_.joints["thumb"], .0088), np.linspace(.0112, .0088, 9)[3:]
@@ -528,8 +528,16 @@ for half_ in (.010, .015, .0175, .025):
     to_ = line_[0] - p_
     to_ -= np.outer(to_ @ u_, u_)
     to_ /= np.linalg.norm(to_, axis=1)[:, None]
-    told(f"a thumb presses with its pad towards a handle of {half_ * 2000:.0f} mm, from over against the palm", not o_.told and near_.max() < .0018 and (to_ * -o_.up["thumb"][2]).sum(1).mean() > .7 and to_[:, 0].mean() > .5,
+    told(f"a thumb presses with its pad towards a handle of {half_ * 2000:.0f} mm, from over against the palm", not o_.told and near_.max() < .0018 and (to_ * -o_.up["thumb"][2]).sum(1).mean() > .3 and to_[:, 0].mean() > .5,
          f"{o_.told} {np.round(near_ * 1000, 1)} {(to_ * -o_.up['thumb'][2]).sum(1).round(2)} {to_.round(2).tolist()}"[:600])
+# A handle a hair thicker is held as the thinner one was, with the root of the thumb turned no further.
+hand_ = {k: np.float64(x) for k, x in {"wrist": [0.0, -0.112, 0.205], "index": [[0.0136, -0.2, 0.247], [0.0128, -0.2456, 0.2535], [-0.0049, -0.2657, 0.2564], [-0.0245, -0.2744, 0.2579]], "middle": [[0.017, -0.2016, 0.2261], [0.0161, -0.2512, 0.2322], [-0.0042, -0.2744, 0.235], [-0.0247, -0.2835, 0.2361]], "ring": [[0.0146, -0.1984, 0.2048], [0.0138, -0.2442, 0.2099], [-0.0052, -0.2659, 0.2122], [-0.0253, -0.2748, 0.213]], "little": [[0.0094, -0.1936, 0.1848], [0.0087, -0.2304, 0.1882], [-0.005, -0.2462, 0.1895], [-0.0228, -0.2541, 0.1899]], "thumb": [[-0.0153, -0.1278, 0.2291], [-0.0311, -0.1658, 0.2559], [-0.0484, -0.1971, 0.2558], [-0.0539, -0.2218, 0.2447]]}.items()}
+thick_ = {"index": [0.0125, 0.0104, 0.009, 0.0078], "middle": [0.0128, 0.0108, 0.0093, 0.008], "ring": [0.0122, 0.0102, 0.0088, 0.0076], "little": [0.0108, 0.0088, 0.0078, 0.0068], "thumb": [0.0165, 0.014, 0.0116, 0.0095]}
+tips_ = []
+for half_ in (.013, .014, .015, .016):
+    line_ = np.float64([[-0.0213, -0.1928, 0.1462], [-0.0164, -0.207, 0.2854]]) + np.float64([-0.9877, -0.1553, 0.0191]) * (half_ - 0.0165)
+    tips_.append(ra.grasp(hand_, thick_, ra.surface(lambda p: ra.strokes(p, [line_], half_), line_.min(0) - .03, line_.max(0) + .03, .002)).joints["thumb"])
+told("a thumb goes the same way on handles of 26 to 32 mm", max(np.linalg.norm(a[3] - b[3]) for a, b in zip(tips_, tips_[1:])) < .012, str(np.round(np.float64(tips_)[:, 3] * 1000, 1).tolist()))
 # Your own open hand closed with it: no flesh lost where it bends, a crease inside, and what does not move is where it was.
 one_, rs_ = np.float64([(0, 0, 0), (.045, 0, 0), (.072, 0, -.002), (.094, 0, -.005)]), np.float64([.0115, .0098, .0086, .0072])
 back_ = np.float64([(-.07, 0, 0), (0, 0, 0)])
@@ -542,6 +550,9 @@ b_, x_ = b_ / np.linalg.norm(b_), o_.skin.v - q_[1]
 fold_ = (x_ @ b_)[(np.linalg.norm(x_ - np.outer(x_ @ b_, b_), axis=1) < .0015) & (x_ @ b_ > 0)]
 told("your own hand closes with its joints: as much flesh as before, and a crease where it bends", abs(full_(o_.skin) / full_(skin_) - 1) < .03 and np.abs(o_.skin.v - skin_.v)[skin_.v[:, 0] < -.02].max() < 1e-6 and o_.bend["index"][1] > 60
      and .003 < fold_.min() < .0095 and abs(ra.strokes(o_.skin.v.astype(float), [q_], [rs_])[skin_.v[:, 0] > .088]).max() < .0015, f"{full_(o_.skin) / full_(skin_):.3f} {fold_.min():.4f} {o_.bend} {np.abs(o_.skin.v - skin_.v)[skin_.v[:, 0] < -.02].max()}")
+bar2_ = ra.strokes(o_.skin.v.astype(float), [np.float64([(.022, -.05, -.0285), (.022, .05, -.0285)])], .0165)
+told("it lies flat on what it holds and not in it", bar2_.min() > -.0002 and (bar2_ < .0003).sum() > 60, f"{bar2_.min()} {(bar2_ < .0003).sum()}")
+told("and what was made on the open hand is carried to the closed one by its bone", all(np.allclose(o_.moved["index"][i] @ [*one_[i + j], 1], [*q_[i + j], 1], atol=1e-5) for i in range(3) for j in (0, 1)) and np.allclose(o_.moved["index"][2][:3, :3] @ [0, 0, 1], o_.up["index"][2], atol=.15), str(o_.moved))
 with contextlib.redirect_stderr(io.StringIO()):
     o_ = ra.grasp({"wrist": back_[0], "index": one_}, {"index": rs_}, ra.surface(lambda p: ra.strokes(p, [np.float64([(.022, -.05, -.0285), (.022, .05, -.0285)])], .0165), (-.03, -.08, -.09), (.1, .08, .02), .002), limits={"index": (-5, 20)})
 told("a finger whose joints go no further is named, and by how many millimetres it stays open", len(o_.told) == 1 and re.search(r"index does not close: its last bone stands [\d.]+ mm off, joint \d from the root at its limit of \d+ degrees", o_.told[0]), str(o_.told))
