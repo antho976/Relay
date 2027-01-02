@@ -22,7 +22,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Json ask;
     JsonWrong w;
     if (!json_read(&m, ASKS[which], strlen(ASKS[which]), &ask, &w)) give_up("an ask that is no JSON");
-    left = 400;
+    left = 150;                                 // 400 are a second of the program itself, and half a minute under the checkers and the look at comparisons
     const DrapeAsker by = {reads, go_on, &t, 1};
     const char *why;
     if (which < 3) {

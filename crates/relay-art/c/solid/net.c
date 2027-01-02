@@ -258,7 +258,9 @@ static float longest(const Net *n, uint32_t f) {
 float net_split_fits(const Net *n, float edge) {
     double area = 0., long_ = 0.;
     for (size_t f = 0; f < n->tris.n; f++) { area += (double)len(raw(n, n->tris.p[f])); long_ += (double)longest(n, (uint32_t)f); }
-    const double MOST = 6e6;
+    // Halving makes two to three times as many as that says, each of a quarter of a kilobyte on the way: of 22,002 long ones laid round and round 16 million, 4.3 GB and a
+    // minute. So few are cut into two million; the finest models of makers, a beast's locks of 260,000, ask for 3.5 and have them.
+    const double MOST = within((double)n->tris.n * 100., 2e6, 6e6);
     double e = (double)edge;
     while (area / (.4331 * e * e) + long_ / e > MOST) e *= 1.1;
     return (float)e;

@@ -28,12 +28,13 @@ void *star_room(Star *s, size_t bytes) { return star_in_room(s, bytes); }
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 bool star_in_tock(Star *s, size_t work) {
-    if (__builtin_expect(s->used > s->rules.bytes, 0)) return star_in_afford(s, 1, 1);
+    if (__builtin_expect(s->used > s->rules.bytes, 0)) { s->spent = true; return star_in_afford(s, 1, 1); }
     size_t was = s->work;
     s->work += work;
     if (__builtin_expect(was >> 12 == s->work >> 12, 1)) return true;
     if (s->rules.seconds > 0. && s->until == 0.) s->until = now() + s->rules.seconds;
     if (s->rules.seconds > 0. && now() > s->until) {
+        s->spent = true;
         star_fail(s, "the recipe ran for over %g s without finishing; a loop is too long or never ends (RELAY_ART_EVAL_SECS raises the limit)", s->rules.seconds);
         return false;
     }

@@ -729,7 +729,7 @@ static void lines(Star *s) {
 }
 static bool begin(Star *s, const char *text, size_t n, Node **tree, Def *module) {
     StarWrong too = {0};
-    s->text = (Text){text, n}; s->failed = false; s->wrong = (StarWrong){0}; s->steps = 0; s->until = 0.; s->now = s->led = NULL;
+    s->text = (Text){text, n}; s->failed = s->spent = false; s->wrong = (StarWrong){0}; s->steps = 0; s->until = 0.; s->now = s->led = NULL;
     s->floor = (const char *)__builtin_frame_address(0) - s->rules.stack;
     s->line_n = 1;
     for (size_t i = 0; i < n; i++) s->line_n += text[i] == '\n';

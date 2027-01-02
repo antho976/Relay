@@ -1,0 +1,3 @@
+[stance(name="sword", seconds=.4, hold=.5, style="proud", start="Idle")
+c.go("belly")
+c.go("belly")

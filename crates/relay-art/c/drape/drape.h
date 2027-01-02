@@ -102,8 +102,11 @@ typedef struct { D3s at, out; double wide; } DrapeFolds;
 Why drape_folded(Mem *m, const DrapeCloth *c, double folds, double side, DrapeFolds *out);
 
 // ---- tube.c
-/// Finds `way` and `along` of a cloth that goes round and is open at two ends, and lifts slack[0] to what its longest side needs. False: it is no such cloth.
-bool drape_tube(Mem *m, DrapeCloth *c);
+/// Finds `way` and `along` of a cloth that goes round and is open at two ends, and lifts slack[0] to what its longest side needs. `bent`: how much longer that is than the
+/// middle of it where it is bent the most, a share, at point `where`. Of a pair of trousers it finds `way` alone. False: it is no such cloth.
+bool drape_tube(Mem *m, DrapeCloth *c, double *bent, uint32_t *where);
+/// How folded a cloth is: by how many degrees it looks another way than what lies within `about` metres of it does, the mean over all of it. 2 a bag, 20 a sleeve pushed up.
+double drape_smooth(Mem *m, D3s at, Tris tris, double about);
 
 // ---- cut.c
 double drape_cut_side(const DrapeCloth *c, size_t tri, int side);      // how long that side was cut, from corner `side` to the next

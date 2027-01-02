@@ -32,9 +32,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     const char *body = BODIES[p[0] % BODIES_];
     bytes_put(&m, &b, body, strlen(body));
     const unsigned how = p[0];
+    // Who lies down is laid on the ground at every picture of it: 2.6 s each time by the program itself, thirty times that under the checkers and the look at comparisons.
+    bool slow = false;
+    static const char *const LIES[] = {"belly", "lie", "sleep", "crawl"};
+    for (size_t i = 0; i < sizeof LIES / sizeof *LIES; i++) slow = slow || memmem(p + 1, n - 1, LIES[i], strlen(LIES[i]));
     // A clip before it, for what begins or ends as another does.
     static const char *const HOLDS[] = {"axe(\"bearded\"))", "sword(\"longsword\"), both=True)", "gun(\"rifle\"))", "bow(\"horse\", arrow=\"bodkin\"), hand=\"left\")", "dagger(\"rondel\"), hand=\"left\")", "crossbow(\"hand\"))"};
-    const char *with = jot_fmt(&m, "%si = f.clip(\"Idle\", 1, fps=6)\ni.key(0, \"root\", at=(0, 0, 0))\nc = f.clip(\"Own\"%s, fps=12%s)\n%s", how & 64 ? jot_fmt(&m, "forge.hold(f, forge.%s\n", HOLDS[n % (sizeof HOLDS / sizeof *HOLDS)]) : "", how & 4 ? ", 1" : "", how & 16 ? ", loop=True" : "",
+    const char *with = jot_fmt(&m, "%si = f.clip(\"Idle\", 1, fps=6)\ni.key(0, \"root\", at=(0, 0, 0))\nc = f.clip(\"Own\"%s, fps=%s%s)\n%s", how & 64 ? jot_fmt(&m, "forge.hold(f, forge.%s\n", HOLDS[n % (sizeof HOLDS / sizeof *HOLDS)]) : "", how & 4 ? ", 1" : "", slow ? "4" : "12", how & 16 ? ", loop=True" : "",
         how & 8 ? "s = solid.box((.4, .4, .3), at=(0, -.6, .15))\nc.scene({\"altar\": s, \"cup\": solid.ball(.04, at=(.1, -.5, 1))}, floor=0)\n" : "");
     bytes_put(&m, &b, with, strlen(with));
     if (how < 128) bytes_put(&m, &b, "c.", 2);

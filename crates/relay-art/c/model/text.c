@@ -56,6 +56,39 @@ static void letter_bend(void *of, V2 a, V2 p) { pen_quad(of, of_v2(a), of_v2(p))
 // ---- outlines to shapes with their holes
 static double area_of(const Flats *l) { double s = -0.; for (size_t i = 0; i < l->n; i++) s += loop_area2(AT(*l, i)); return s; }
 static void turn_over(Flats *l) { for (size_t i = 0; i < l->n; i++) { D2s *q = &AT(*l, i); for (size_t j = 0; j < q->n / 2; j++) { D2 x = q->p[j]; q->p[j] = q->p[q->n - 1 - j]; q->p[q->n - 1 - j] = x; } } }
+/// What is inside is told by a level line that goes up over all edges at once, and stops at every height that a point has: how often an edge is passed by one of those
+/// is its work, and is counted before. Drawn things have a few million, however fine; arcs laid over each other by the hundred, all over the page, as many as the square
+/// of their text: 3 KB of it 16 million and a third of a second, 24 KB many minutes.
+Why letter_tangled(Mem *mem, Flats loops) {
+    static const double MOST = 3e8;
+    size_t n = 0;
+    for (size_t i = 0; i < loops.n; i++) n += AT(loops, i).n;
+    if ((double)n * (double)n <= MOST) return NULL;
+    Mem own;
+    mem_open(&own);
+    LIST(uint64_t, Heights);
+    Heights h = {0};
+    SIZED(&own, h, n);
+    n = 0;
+    for (size_t i = 0; i < loops.n; i++) for (size_t j = 0; j < loops.p[i].n; j++) AT(h, n++) = rising(loops.p[i].p[j].c[1]);
+    sort_numbers(h.p, h.n);
+    size_t some = 0;
+    for (size_t i = 0; i < h.n; i++) if (!i || h.p[i] != h.p[some - 1]) h.p[some++] = h.p[i];
+    double all = 0.;
+    for (size_t i = 0; i < loops.n; i++) {
+        size_t last = 0;
+        for (size_t j = 0; j <= loops.p[i].n && loops.p[i].n; j++) {
+            const uint64_t y = rising(loops.p[i].p[j % loops.p[i].n].c[1]);
+            size_t lo = 0, hi = some;
+            while (lo < hi) { const size_t mid = (lo + hi) / 2; if (AT(h, mid) < y) lo = mid + 1; else hi = mid; }
+            if (j) all += lo > last ? (double)(lo - last) : (double)(last - lo);
+            last = lo;
+        }
+    }
+    mem_close(&own);
+    if (all <= MOST) return NULL;
+    return solid_why(mem, "its outlines lie over each other too much to tell inside from outside: %zu points pass each other %.0f million times, and %.0f million is the most; draw it in parts, or with fewer points", n, all / 1e6, MOST / 1e6);
+}
 Letters letter_regions(Mem *mem, Flats loops, const Flatwork *flat) {
     Flats own = {0};
     Letters out = {0};
@@ -384,6 +417,8 @@ Why letter_svg_n(Mem *mem, const char *d, size_t n, const Maybe *size, Flats *ou
         PUSH(mem, *out, l);
     }
     if (!out->n) return "the path has no outline of three points or more";
+    const Why much = letter_tangled(mem, *out);
+    if (much) return much;
     if (!size || !size->has) return NULL;
     double k = size->x / most(most(hi.c[0] - lo.c[0], hi.c[1] - lo.c[1]), 1e-12);
     for (size_t i = 0; i < out->n; i++) for (size_t j = 0; j < AT(*out, i).n; j++) { D2 *v = &AT(AT(*out, i), j); for (int c = 0; c < 2; c++) v->c[c] = (v->c[c] - (lo.c[c] + hi.c[c]) / 2.) * k; }

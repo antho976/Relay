@@ -12,6 +12,8 @@ enum { DRAPE_MOST = 4000000 };                         // points of one cloth, o
 /// Where something stands out through the cloth: of which body (SIZE_MAX: the cloth itself), at which of its points, how high over the cloth and how wide, metres.
 typedef struct { size_t body; uint32_t point; D3 at; double high, wide; } DrapeOut;
 LIST(DrapeOut, DrapeOuts);
+/// Which of these places of the cloth are seen from anywhere, from either side; `sunk`: they are inside a body, and it is its skin over them that is looked at.
+Flags drape_in_sight(Mem *m, const Mesh *bodies, size_t many, D3s now, Tris tris, V3s at, bool sunk, unsigned threads);
 /// Where bodies come through the cloth that lies on them, the highest first.
 DrapeOuts drape_out_of(Mem *m, const Mesh *bodies, size_t many, D3s now, Tris tris, unsigned threads);
 /// Where the cloth is seen to go through itself, of its crossings `cut` (apart_through); `edges`: apart_edges.

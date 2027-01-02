@@ -1610,6 +1610,49 @@ for what_, call_, says_ in [("a row of nothing", lambda: ra.row(way_, []), "piec
         told(f"{what_} is refused", False)
     except ra.Wrong as e:
         told(f"{what_} is refused", says_ in str(e), str(e)[:90])
+# One slack makes a bent sleeve a smooth bag: it says so there, with the two that fold it. A pair of trousers takes two as well: which way is along each leg is found.
+def q_tube(rings, n=72):
+    """Rings of points as a tube that is open at both ends: (middle, across, across, r) each."""
+    a = np.arange(n) * 2 * np.pi / n
+    v = np.concatenate([c + r * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * y) for c, x, y, r in rings])
+    i, j = np.meshgrid(np.arange(len(rings) - 1), np.arange(n), indexing="ij")
+    p, q = (i * n + j).ravel(), (i * n + (j + 1) % n).ravel()
+    return ra.Mesh(v, np.concatenate([np.c_[p, p + n, q], np.c_[q, p + n, q + n]])).outward()
+def q_limb(deg, r, long=.5, step=.0055, over=0.):
+    """A limb that comes straight down, bent in its middle by so many degrees on a curve of 5 cm."""
+    o, c, t = [], np.zeros(3), 0.
+    for s in np.arange(-over, long + over, step):
+        d = np.float64([0, -np.sin(t), -np.cos(t)])
+        o.append((c, np.float64([1, 0, 0]), np.float64([0, -np.cos(t), np.sin(t)]), r - .03 * max(s, 0)))
+        c, t = c + d * step, min(t + step / .05, np.radians(deg)) if s > .2 else t
+    return q_tube(o)
+def q_heard(f):
+    ra._heard.clear()
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        try:
+            return f(), said.getvalue()
+        except ra.Wrong as e:
+            return None, f"refused: {e}"
+q_says = [q_heard(lambda: q_limb(d, .062).settled(on=[q_limb(d, .05, over=.02)], fabric="wool", **k))[1] for d, k in ((70, {"slack": .16, "hold": .035}), (70, {"slack": (.3, .05)}), (0, {"slack": .16, "hold": .035}), (70, {"slack": .16, "hold": .8}))]
+told("a bent sleeve of one slack came out a bag, and it says what makes folds of it; not with two, nor straight, nor held", ["slack=(0.3, 0.05)" in x for x in q_says] == [True, False, False, False], q_says)
+def q_legs(r, top=.0):
+    return ra.surface(lambda p: ra.smin(*(ra.strokes(p, [[(0, 0, .12), (0, 0, .0)], [(s * .09, 0, -.03), (s * .11, -.03, -.35), (s * .12, .08, -.72)]], [[r * 1.5, r * 1.4], [r * 1.15, r, r * .8]], .03) for s in (-1, 1)), .02), (-.3, -.25, -.62 - top), (.3, .25, .08 + top), .011)
+def q_open(m):
+    c = m.v[m.f]
+    return ra.Mesh(m.v, m.f[~((np.ptp(c[..., 2], axis=1) < 1e-6) & ((c[..., 2].mean(1) < -.6) | (c[..., 2].mean(1) > .07)))])
+q_worn, q_says = q_heard(lambda: q_open(q_legs(.085)).settled(on=[q_legs(.07, .03)], slack=(.3, .05)))
+told("a pair of trousers takes slack along and round without way=", q_worn is not None and "bag" not in q_says, q_says)
+# The two sheets are named while the form is cheap to change: at the first file with no paint on it, once; not of what is painted, nor of a trial of some few triangles.
+if os.path.exists(".relay-art/form-said"): os.remove(".relay-art/form-said")
+q_bare = ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12, -.12, -.12), (.12, .12, .12), .005)
+q_worn = q_bare.unwrap(256)
+q_says = [q_heard(f)[1] for f in (lambda: q_worn.write("form.glb", mats={"Body": {"color": np.full((256, 256, 3), 90, np.uint8) + (np.arange(256) % 9)[:, None].astype(np.uint8)}}), lambda: ball(4).write("form.glb"), lambda: q_bare.write("form.glb"), lambda: q_bare.write("form.glb"), lambda: q_bare.look("front"))]
+told("the two sheets are named once, at the first file that has no paint yet", ["sheets=[4, .5]" in x for x in q_says] == [False, False, True, False, False], q_says)
+# An answer names no file that is gone; a mesh whose stuff is None is as one that says none.
+told("ask() gives arrays and no name of a file that is gone", "out" not in (q_a := ra.ask("rays", path=ra.npz(o=np.float32([[0, 0, 1]])), on=[q_bare])) and abs(float(q_a["arrays"]["t"][0]) - .9) < .01, q_a)
+q_one, q_said = q_heard(lambda: ra.Mesh(q_bare.v, q_bare.f, mat=None))
+told("mat=None is as none given", q_one is not None and q_one.mats == ["Body"], q_said)
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
 t_ = np.linspace(0, 2 * np.pi, 41)
 ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]
@@ -1624,6 +1667,15 @@ told("a skin through lines", np.abs(round_ball(.1 * way_)).max() < .0015 and np.
 plain_ = lambda p: ra.balls(p, (0, 0, 0), .1)      # noqa: E731
 nose_ = ra.through([[(0, -.098, .02), (0, -.11, 0), (0, -.098, -.02)], [(-.02, -.098, 0), (0, -.11, 0), (.02, -.098, 0)]], plain_, step=.005, reach=.02)
 told("a form bent where it is drawn on", abs(nose_(np.array([[0, -.11, 0]]))[0]) < 1e-4 and np.abs(nose_((.1 * way_)[way_[:, 1] > -.6])).max() < 1e-6 and (nose_(q) == np.r_[nose_(q[:7]), nose_(q[7:])]).all(), nose_(np.array([[0, -.11, 0]])))
+# A part of the rough form whose middle lies before the line turns out to in there, and the skin with it: told with the place, and by how much; not where that part is on the line.
+def before_(y):
+    ra._heard.clear()
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        ra.through([[(0, -.1 * np.cos(x), .1 * np.sin(x)) for x in np.linspace(-1.2, 1.2, 15)], [(-.06, -.08, 0), (0, -.1, 0), (.06, -.08, 0)]], lambda p: np.minimum(plain_(p), ra.strokes(p, [[(0, y, -.03), (0, y, .03)]], .012)), step=.005)
+    return said.getvalue()
+says_ = [before_(x) for x in (-.108, -.095)]
+told("a rough form that turns out to in along a line is told", "past the middle" in says_[0] and "along" in says_[0] and "past the" not in says_[1], says_)
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.through({"one": [(-.05, -.0866, 0), (0, -.1, 0), (.05, -.0866, 0)], "two": [(0, -.0866, .05), (0, -.104, 0), (0, -.0866, -.05)], "three": ring[3]}, plain_, step=.01)
 told("lines that miss each other", "'one' and 'two' by 4.0 mm" in said_.getvalue() and "three" not in said_.getvalue(), said_.getvalue())
@@ -2804,9 +2856,12 @@ def snout_(p):
 mouth_ = [(-.03, -.155, .01), (0, -.16, -.005), (.03, -.155, .01)]
 def mouthed_(wide, high, cell):
     ra._heard.clear()
+    ra._ragged.clear()
     said = io.StringIO()
     with contextlib.redirect_stderr(said):
-        m = ra.surface(ra.wrinkles(snout_, [mouth_], wide, high), (-.08, -.18, -.08), (.08, -.06, .08), cell)
+        for x in np.atleast_1d(cell):
+            m = ra.surface(ra.wrinkles(snout_, [mouth_], wide, high), (-.08, -.18, -.08), (.08, -.06, .08), float(x))
+        ra._raggedly()
     n = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]])
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
     e, t = np.sort(np.concatenate([m.f[:, :2], m.f[:, 1:], m.f[:, [2, 0]]]), 1), np.tile(np.arange(len(m.f)), 3)
@@ -2820,6 +2875,9 @@ told("a mouth line .007 wide on cells of 2 mm is clean, without a word", keen_ <
 for wide_, high_, word_ in ((.006, .0048, "ragged"), (.01, -.004, "ridge"), (.006, .001, "")):
     says_ = mouthed_(wide_, high_, .0028)[0]
     told(f"a line {wide_} wide, {high_} high: {word_ or 'no word'}", word_ in says_ if word_ else "wrinkles" not in says_, says_[:300])
+# Two cells wide it is ragged only where it is steep; and made again on finer cells, as a head is that takes the place of the rough one, nothing of the rough one is said.
+told("a shallow line two cells wide is no fault, a steep one is", ["ragged" in mouthed_(.0045, x, .0028)[0] for x in (.0021, .0036)] == [False, True])
+told("nor is a narrow one that is made on finer cells too", ["ragged" in mouthed_(.0045, .0036, x)[0] for x in ((.0028, .0014), (.0014, .0028), .0028)] == [False, False, True])
 # A check that finds nothing says what it has not judged, and where that is to be seen; the two pictures outlive the file that was there for one call.
 def quiet_(f):
     ra._heard.clear()

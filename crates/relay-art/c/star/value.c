@@ -155,7 +155,7 @@ static bool guard(Star *s) {
     return true;
 }
 static int all_same(Star *s, const Val *a, const Val *b, size_t n) {
-    for (size_t i = 0; i < n; i++) { int r = star_in_same(s, a[i], b[i]); if (r != 1) return r; }
+    for (size_t i = 0; i < n; i++) { if (!tick(s)) return -1; int r = star_in_same(s, a[i], b[i]); if (r != 1) return r; }
     return 1;
 }
 static Pair *struct_get(const Struct *t, Val k) { for (size_t i = 0; i < t->n; i++) if (same_text(text_of(t->p[i].key.text), text_of(k.text))) return (Pair *)(uintptr_t)&t->p[i]; return NULL; }
@@ -215,7 +215,7 @@ static int bytes_cmp(Text a, Text b) {
     return c ? (c > 0) - (c < 0) : (a.n > b.n) - (a.n < b.n);
 }
 static bool order_all(Star *s, const Val *a, size_t n, const Val *b, size_t m, int *is) {
-    for (size_t i = 0; i < n && i < m; i++) { if (!star_in_order(s, a[i], b[i], is)) return false; if (*is) return true; }
+    for (size_t i = 0; i < n && i < m; i++) { if (!tick(s) || !star_in_order(s, a[i], b[i], is)) return false; if (*is) return true; }
     *is = (n > m) - (n < m);
     return true;
 }
@@ -250,7 +250,7 @@ bool star_in_order(Star *s, Val a, Val b, int *is) {
     const char *op = "compare";
     switch (a.kind) {
         case V_BOOL: if (b.kind == V_BOOL) { *is = a.b - b.b; return true; } op = "<>"; break;
-        case V_TEXT: case V_BYTES: if (a.kind == b.kind) { *is = bytes_cmp(text_of(a.text), text_of(b.text)); return true; } op = "cmp()"; break;
+        case V_TEXT: case V_BYTES: if (a.kind == b.kind) { *is = bytes_cmp(text_of(a.text), text_of(b.text)); return (a.text->n | b.text->n) < 4096 || star_in_tock(s, a.text->n / 256 < b.text->n / 256 ? a.text->n / 256 : b.text->n / 256); } op = "cmp()"; break;
         case V_LIST: case V_TUPLE: case V_STRUCT: {
             if (a.kind != b.kind) { op = "cmp()"; break; }
             if (!guard(s)) return false;

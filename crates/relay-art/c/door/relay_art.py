@@ -111,7 +111,8 @@ def ask(op, **options):
         if files and str(a.get("out", "")).endswith(".npz"):
             with np.load(_real(a["out"])) as z:
                 a["arrays"] = {k: z[k] for k in z.files}
-            files += [a["out"]] if a["out"] != options.get("out") else []
+            if a["out"] != options.get("out"):      # it is gone at once: no name of it
+                files.append(a.pop("out"))
         for x in a.get("wrong") or ():
             for f, name in names.items():
                 if isinstance(x, dict) and "what" in x:
@@ -575,6 +576,31 @@ def _sheets(told, stem=None):
     if "whole" in told and (x := f"not judged by any check: {told['unjudged']}: {told['whole']} {told['nearest']}") not in _heard:
         _heard.add(x)
         print("relay_art:", x, file=sys.stderr, flush=True)
+        if "no paint yet" in x:
+            _form_said()
+
+
+def _form_said():
+    """Whether that the form is to be judged was said in this folder already, in the last hours; from now on it was."""
+    at = _real(".relay-art/form-said")
+    try:
+        was = time.time() - os.path.getmtime(at) < 8 * 3600
+        os.makedirs(os.path.dirname(at), exist_ok=True)
+        if not was:
+            os.utime(at)
+        return was
+    except FileNotFoundError:
+        open(at, "w").close()
+        return False
+
+
+def _unjudged(m, mats):
+    """Names the two sheets while the form is cheap to change: once, at the first file or look of a thing that has no picture on it. At check(), when all is painted, it comes too late."""
+    def paint(x):
+        return np.ndim(x) >= 2 or isinstance(x, (str, os.PathLike)) and "." in os.fspath(x)
+    worn = {n: {**m.looks.get(n, {}), **((mats or {}).get(n) or {})} for n in m.mats}
+    if len(m.f) >= 4000 and m.c is None and not any(paint(x) for w in worn.values() for x in w.values()) and not _form_said():
+        print("relay_art: it has no paint yet, now its form is cheap to change: whole, near = m.look(sheets=[4, .5]) shows all of it as a stranger sees it, and its eight nearest places. Look at both", file=sys.stderr, flush=True)
 
 
 def _leans(normal):
@@ -1105,6 +1131,8 @@ class Mesh:
         self.c = None if c is None else np.asarray(c) if _sure else _hue("c", c)
         if self.c is not None and self.c.shape in ((3,), (4,)):
             self.c = np.tile(self.c, (len(self.v), 1))
+        if mat is None and len(mats or [0]) == 1:       # not said, as where it is not given
+            mat = (mats or ["Body"])[0]
         self.mats = [mat] if isinstance(mat, str) else list(mats or [])
         self.mat = np.zeros(len(self.f), np.int64) if isinstance(mat, str) else np.asarray(mat)
         self.bones, self.joints, self.weights = bones, joints, weights
@@ -2217,9 +2245,9 @@ class Mesh:
 
     # ---- jobs of its own
     def settled(self, on=(), **options):
-        """This mesh as cloth, fallen on meshes, one or a list: the same points in the same order; thick= and finer= add more behind them, and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
+        """This mesh as cloth, fallen on meshes, one or a list: the same points in the same order; thick= and finer= add more behind them (finer=1 cuts each triangle in 4, 2 in 16), and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
-        hold= folds the form you made where it lies: slack=.1 (a tenth more cloth each way; of a tube, a sleeve, (.3, .05): so much longer than the middle of it lies, and wider round it, as if cut straight), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
+        hold= folds the form you made where it lies: slack=.1 (a tenth more cloth each way; of a tube, a sleeve, (.3, .05): so much longer than the middle of it lies, and wider round it, as if cut straight; trousers too; of a coat with its sleeves way= (n, 3) says by point which way is along), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
         stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
         folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half.
         to={point: (x, y, z)}: pulled there as it falls, and held: a corner hauled to its cleat. tie=[(at, way, r), ..]: each closes round the line through at along way, over what was laid
@@ -2242,6 +2270,9 @@ class Mesh:
             much = float(np.median(cut[long > 0] / long[long > 0])) if (long > 0).any() else 1
             if much > 12:       # a hundred times as much cloth never comes to rest
                 raise Wrong(f"settled: rest= is cut {much:.3g} times as large as the cloth is laid, and for gathers it is 1.5 to 3 times as wide", "metres: rest / 100 if they are centimetres, rest / 1000 if millimetres")
+        times = options.get("finer")
+        if isinstance(times, (int, np.integer)) and 0 < times <= 3 and (many := len(self.v) * 4 ** int(times) * (2 if options.get("thick") else 1)) > 200000:
+            _say(f"settled: finer={times} cuts each triangle in {4 ** int(times)}: its {len(self.v):,} points come out as about {many:,}, and all you make of it carries them")
         a = ask("settle", path=npz(**self._arrays(), **by), on=on, **{k: v for k, v in options.items() if k not in by})
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
@@ -3059,6 +3090,7 @@ class Mesh:
         path = os.fspath(path)
         if not path.endswith(".glb"):
             raise Wrong(f"{path} is to end with .glb")
+        _raggedly()
         stem = path[:-4]
         if self.sways and not stem.startswith(_FOLDER + "/"):
             alone, mats, far = _own_stuffs(self, mats, far)
@@ -3178,6 +3210,8 @@ class Mesh:
                     _heard.discard(x)
                     self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f"{n}: {x}"]})["wrong"]]}
         done = [_job("write", [x for x in files if x], **o)["path"]]
+        if not stem.startswith(_FOLDER + "/"):
+            _unjudged(self, mats)
         _put_back(_real(done[0]), mats)
         if _came and not stem.startswith(_FOLDER + "/"):
             _as_came(_real(done[0]))
@@ -3294,6 +3328,7 @@ class Mesh:
 
     def check(self, mats=None, **options):
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
+        _raggedly()
         def one(p):
             self.told = a = _Seen(ask("check", path=p, **options))
             _sheets(a, os.path.basename(p)[:-4])
@@ -3314,6 +3349,7 @@ class Mesh:
             raise Wrong("before= and near=[px, py] are of the last look, and a mesh with no name has none", 'the same name each time: look(name="SM_Bell", before=True)')
         if name is not None and (not name or os.path.basename(name) != name):
             raise Wrong(f"name={name!r}: a name such as SM_Bell, of no folder")
+        _raggedly()
         rel = _path(".glb", "SM_" if self.bones is None else "SK_") if name is None else f"{_FOLDER}/{name}.glb"
         stem = os.path.basename(rel)[:-4]
         try:
@@ -3334,6 +3370,8 @@ class Mesh:
             if "path" not in a:             # sheets=: those two alone
                 return picture(self.told["whole"]), picture(self.told["nearest"])
             seen = picture(a["path"])
+            if "whole" not in self.told and not options.get("near"):
+                _unjudged(self, mats)
             if name is None:
                 del self.told["path"]       # it is gone at once
             return seen
@@ -3349,6 +3387,7 @@ class Mesh:
         A picture is as high as the thing is from there: a list of views comes as one picture, and high=900 gives each so many rows, to be joined by np.concatenate([..], 1)."""
         if isinstance(options.get("camera"), os.PathLike):
             options["camera"] = os.fspath(options["camera"])
+        _raggedly()
         high, options = options.get("high"), {k: x for k, x in options.items() if k != "high"}
         if high is not None and not (isinstance(high, (int, np.integer)) and 64 <= high <= 2048):
             raise Wrong(f"view: high is {high!r}, and it is how many rows the picture gets, 64 to 2048")
@@ -3448,8 +3487,21 @@ def _missed(size, cell):
                    f"Fix: move it in, or make it larger, by more than that")
 
 
+_ragged = {}                     # of each drawn wrinkle too narrow for its cells: what to say of it, and where it was made; None: told, or made on finer cells too, as a head is beside the rough body that is cut away under it
+
+
+def _raggedly():
+    for k, x in _ragged.items():
+        if x:
+            _ragged[k] = None
+            if x[0] not in _heard:
+                _heard.add(x[0])
+                print(f"relay_art{', ' if x[1] else ''}{x[1]}: {_short(x[0])}", file=sys.stderr, flush=True)
+
+
 @atexit.register
 def _at_end():
+    _raggedly()
     wrong = [x for x in _misses.values() if x is not True]
     _misses.clear()
     if wrong:
@@ -4826,7 +4878,7 @@ def _too_thin(who, size, p, way, step):
 
 
 def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
-    """Smooth noise at places p (.., 3) or (.., 2), as float32: round 0, a third to either side, seldom over 1. size: metres of its largest lumps, or one a column, drawn out:
+    """Smooth noise at places p (.., 3) or (.., 2), as float32, -1 .. 1 and NOT 0 .. 1: half of it lies within .22 of 0, a twentieth over .54, next to none over 1; for 0 .. 1: .5 + .5 * it. size: metres of its largest lumps, or one a column, drawn out:
     (.01, .01, .2). octaves: each half as large as the one before it and `rough` times as strong. ridge: 0 .. 1 instead, sharp crests at 1."""
     if isinstance(p, tuple) and len(p) in (2, 3) and any(np.ndim(x) for x in p):        # (along, 0, 0): a column each, a number for all
         p = np.stack(np.broadcast_arrays(*(np.asarray(x, np.float64) for x in p)), -1)
@@ -6083,13 +6135,18 @@ class carve:
                 k, r = int(o["start"][i]), min(1.2 * cell / max(float(np.median(self._laid[i][2])), 1e-12), .5)
                 y = _line_kinds(r)["wrinkles"][1]
                 wide, high = float(np.max(self._laid[i][2])) / 1.6, float(np.max(np.abs(self._laid[i][3])))
-                thin += [(wide, high, i)] if wide < 2.6 * cell and high > .7 * cell else []
+                # How far it is off between the cells' points, measured on lines of 1.4 to 6 cells, times how steep it is: below .046 a near picture shows none of it.
+                line = (self._laid[i][0][len(self._laid[i][0]) // 2].round(3).tolist(), float(f"{wide:.2g}"), float(f"{high:.2g}"))
+                if .11 * (1.75 * cell / wide) ** 1.5 * high / wide > .046 and wide < 2.6 * cell:
+                    thin.append((wide, high, line))
+                else:
+                    _ragged[repr(line)] = None
                 section[k:k + len(y)] = y * np.sign(section[k + len(y) // 2])
             self._soft = o, cell, {**o, "section": section}
             if thin:
-                wide, high, i = min(thin)
-                _shown({"wrong": [f"wrinkles: a line {wide * 1e3:.2g} mm wide and {high * 1e3:.2g} deep, round {self._laid[i][0][len(self._laid[i][0]) // 2].round(3).tolist()}, is {wide / cell:.2g} cells of surface() wide: its "
-                                  f"rolls come out ragged. Fix: wide={3 * cell:.2g}, or cell={wide / 3:.2g} and fewer() after, or finer lines into the picture: low.dented(c.high(maps[\"p\"]))"]})
+                wide, high, line = min(thin, key=lambda x: x[:2])
+                _ragged.setdefault(repr(line), (f"wrinkles: a line {wide * 1e3:.2g} mm wide and {high * 1e3:.2g} deep, round {line[0]}, is {wide / cell:.2g} cells of surface() wide: its "
+                                                f"rolls come out ragged. Fix: wide={3 * cell:.2g}, or cell={wide / 3:.2g} and fewer() after, or finer lines into the picture: low.dented(c.high(maps[\"p\"]))", _whence()[1]))
         return self._soft[2]
 
 
@@ -6340,6 +6397,8 @@ def through(lines, f, step=.004, soft=0, mirror=False, reach=None):
     if not (long > 1e-6).all():
         raise Wrong(f"through: f does not say which way is out at {at[np.argmin(long)].round(4).tolist()}", "a rough form that grows outward there, about how far its skin is")
     n /= long[:, None]
+    if said := _turned_over(at, way, n, of, names, rough, step):
+        _shown({"wrong": [said]})
     smooth = np.r_[.0058 * np.where(of >= 0, soft[of], 0) ** 5 / step ** 2]
     for turn in range(2):
         q = np.concatenate([at, at + n * .25 * step])
@@ -6352,6 +6411,38 @@ def through(lines, f, step=.004, soft=0, mirror=False, reach=None):
             back = (g * n).sum(1) < 0
             n = np.where(back[:, None], n, g)
     return o
+
+
+def _turned_over(at, way, n, of, names, rough, step):
+    """Where out, as the rough form has it, turns to the other side from one place of a line to the next, more than the line itself turns: there the line lies past the middle of a part of that form, and
+    the skin through it is turned inside out. In words, the worst of it, or None."""
+    worst = None
+    for i in np.unique(of[of >= 0]):
+        k = np.flatnonzero(of == i)
+        if len(k) < 4:
+            continue
+        a, b = way[k[:-1]], way[k[1:]]
+        next_ = np.linalg.norm(at[k[1:]] - at[k[:-1]], axis=1) < 2.5 * step
+        # Out at the one place, turned as the line turns to the other: a nose's tip is no fault.
+        c, m = (a * b).sum(1), n[k[:-1]]
+        x = np.cross(a, b)
+        m = m * c[:, None] + np.cross(x, m) + x * ((x * m).sum(1) / np.maximum(1 + c, .1))[:, None]
+        side = np.r_[0, np.cumsum(next_ & ((m * n[k[1:]]).sum(1) < 0))]
+        odd = side % 2 == 1
+        if not odd.any():
+            continue
+        if odd.sum() * 2 > len(k):
+            odd = ~odd
+        j = np.flatnonzero(odd)
+        runs = np.split(j, np.flatnonzero(np.diff(j) > 1) + 1)
+        j = k[max(runs, key=len)]
+        if len(j) >= 2 and (worst is None or len(j) > worst[0]):
+            worst = len(j), names[i], at[j[len(j) // 2]], float(np.abs(rough[j]).max())
+    if not worst:
+        return None
+    many, name, x, off = worst
+    return (f"through: along {many * step * 1e3:.2g} mm of line {name}, round {x.round(4).tolist()}, f says out is the other way than beside it: its own skin is {off * 1e3:.2g} mm off the line there, which lies "
+            f"past the middle of a part of f. The skin turns inside out: a loose lump, a hole. Fix: bring that part of f to the line, or leave it out of f: the lines alone make it")
 
 
 def _apart(p, near):
@@ -8008,7 +8099,7 @@ def lips(f, upper, lower, into=None, **more):
 
 class opening:
     """An opening in a living skin, a field as f is, for surface(), carve(), melt() and further openings: lids, lips, a nostril, an ear's hole, a gill, a wound, a maw.
-    o = ra.opening(f, upper, lower, ..). upper, lower: its two edges, points (k, 3) near the skin or (k, 2), x and z as seen from the front, smooth between them, from one corner to the other; they meet there.
+    o = ra.opening(f, upper, lower, ..). upper, lower: its two edges, points (k, 3) near the skin or (k, 2), x and z as seen from the front, smooth between them, from one corner to the other; they meet there. An upright slit, a gill: either side is the upper.
     thick: how far its walls go in, the thickness of lid or lip; behind them lies into=, a field of yours that is below 0 in the hollow (throat, passage), or nothing: a pocket. The hollow comes no
     nearer to the skin than that but through the opening. ball=((x, y, z), r): it lies round an eyeball: the skin near it is drawn on the ball as far as reach, thick over it, and the ball's room is hollow.
     roll: how round the edge is, metres. over=, under=: how the skin beyond the upper and the lower edge rises, [(metres from the edge, metres high), ..], the first at 0: a full lip, a fold, a bag.
