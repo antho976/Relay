@@ -18,8 +18,8 @@ Sooty glass is one skin: {"glass": picture, 1 clear .. 0 covered, "color": glass
 ra.glowing(f, lo, hi, "Flame", power=12)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it
 ra.lots(f, p, n, ..)  f(p, n, ..) on all threads. First rounds: twice the cell, half the picture
 by={"warts": numbers by point of high's}: yours as pictures too
-What dries cracks (paint, glaze, mud, old hide), one crack after another, never a net: k = m.crackle(.0008 thick, much=.5, grain=way, across=2, pull= weak= rub= f(p), starts=nails, lost=.1)
-  c = k(maps["p"], maps["n"]): c.line 0..1, far wide lift metres, age, plate, lost
+What dries cracks (paint, glaze, mud, old hide), one after another, no net: k = m.crackle(.0008 thick, much=.5, grain=way, across=2, pull= weak= rub= f(p), starts=nails, lost=.1)
+  c = k(maps["p"], maps["n"]): c.high metres for dented(), c.dark 0..1, far wide, age, plate, lost
 Wear lies where things are: w = m.touched([strap], hand=.012)(maps["p"], maps["n"]): w.touch metres to them, hand 0..1 where fingers rub, else paint and dirt stay; runs, lies: water, source=nails: rust
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 in; crumbs=.005: loose bits to 5 mm go
   again=m, only=(lo, hi): f changed only there: made anew, no seam
