@@ -217,6 +217,16 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
     on = [] if on is None else _several_of(on, "on")
     r = _job("broken", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), stuff=of, along=places(along), at=places(at), keep=places(keep), out=places(out), bite=bite, much=much, band=band, brick=None if brick is None else [[float(brick[0]), float(brick[2]), float(brick[1])]], joint=joint,
              mats=names, slot=names.index(mat), mortar=bool(mortar), mortar_slot=names.index(mortar) if mortar else 0, most=most, seed=seed)["arrays"]
+    if (line := along if along is not None else at) is not None:
+        # Nothing of it reached. Where one line is asked of four walls that may be so: told at the end, if it broke none.
+        p, v = np.asarray(places(line), np.float64), np.concatenate([m.v for m in parts])
+        p = np.concatenate([p[:-1] + (p[1:] - p[:-1]) * t for t in np.linspace(0, 1, 65)]) if along is not None else p
+        off = np.linalg.norm(np.maximum(np.maximum(v.min(0) - p, p - v.max(0)), 0), axis=1).min()
+        key, what = ("broken", repr(places(line))), "along=" if along is not None else "at="
+        if r["fell"].any() or (r.get("is", np.zeros(1)) == 1).any() or not off > 0:
+            _misses[key] = True
+        elif _misses.get(key) is not True:
+            _misses.setdefault(key, f"broken{f' at {at_}' if (at_ := _whence()[1]) else ''}: nothing fell: {what} goes by it, {off:.3g} m off at the nearest. Fix: {what} over the thing itself, which lies from {v.min(0).round(3).tolist()} to {v.max(0).round(3).tolist()}, metres")
     has, pieces, v0, f0 = any(m.uv is not None for m in parts), [], 0, 0
     for (nv, nf), of_, lump, fell in zip(r["each"].astype(np.int64), r["from"].reshape(-1), r["lump"].reshape(-1), r["fell"].reshape(-1)):
         l = r["mat"].reshape(-1)[f0:f0 + nf].astype(np.int64)

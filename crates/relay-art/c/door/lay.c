@@ -75,14 +75,17 @@ static bool crumbled(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk a
 /// Of very many small pieces the room between them may be more than they are: how wide they are for it, and what less of it gives, where that is worth it.
 static void crowded(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk ask, Floats dense) {
     static const float FULL = .5f;
-    static const double WORTH = 1.2;
+    static const double WORTH = 1.15;
     enum { MANY = 200, LEAST = 4 };
     if (l->said.coverage > FULL || l->said.pieces < MANY || ask.margin < 2 * LEAST) return;
     Mem own;
     mem_open(&own);
     const double wide = sqrt((double)l->said.coverage / (double)l->said.pieces) * (double)ask.size;
     const uint32_t margin = ask.margin;
-    ask.margin = margin / 4 > LEAST ? margin / 4 : LEAST;
+    // No nearer than the bake lets two pieces lie that have other pictures on them (room_told of paint/proof.c: a pixel for every 512 of the side).
+    const uint32_t near = (uint32_t)(ask.size / 512);
+    ask.margin = near > LEAST ? near : LEAST;
+    if (ask.margin >= margin) { mem_close(&own); return; }
     const Layout other = laid(&own, of, on, ask, dense, d->threads);
     const double by = (double)other.said.density / most((double)l->said.density, 1e-30);
     if (by > WORTH) door_note(d, "wrong", jot_fmt(d->m, "only %.0f %% of the picture is on the model: it is %zu pieces, %.0f pixels wide in the mean, with %u pixels between two. Fix: unwrap(margin=%u) has %.2g times the pixels a metre, and things that are alike can share one place",

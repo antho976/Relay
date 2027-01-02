@@ -1313,7 +1313,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
         if (tied_in && went > AT(tied.posts, within_ ? at_post : o.post).thick) {
             const DrapePost *p = &AT(tied.posts, within_ ? at_post : o.post);
             const char *of = drape_post_said(m, p, bodies[p->body].name), *all_ = tied_in > 1 ? drape_why(m, ", and %zu more with it", tied_in - 1) : "", *to = spot3(m, AT(tied.to, deep));
-            if (within_) FAULT(m, faults, AT(j.own, deep), AT(tied.to, deep), 0.15 + went, "point %u is pinned within %s: it was tied to the side of that, %.0f mm off, at %s%s", AT(j.own, deep), of, went * 1e3, to, all_);
+            if (within_) FAULT(m, faults, AT(j.own, deep), AT(tied.to, deep), 0.15 + went, "point %u is pinned within %s: it was tied to the side of that, %.0f mm off, at %s%s. Fix: pin it where it is to hang, outside that", AT(j.own, deep), of, went * 1e3, to, all_);
             else FAULT(m, faults, AT(j.own, deep), AT(tied.to, deep), 0.15 + went, "point %u is pinned where the cloth goes round %s, and went %.0f mm with it, to %s%s", AT(j.own, deep), of, went * 1e3, to, all_);
         }
     }

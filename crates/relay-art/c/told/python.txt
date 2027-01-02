@@ -8,7 +8,7 @@ low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["no
 low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look(near=[0, 0, 1, .2])
 ```
 m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and near, lit and clay; faults are printed and in m.told["wrong"]. name="SM_Bell": its cameras stay, before=True
-m.view("3/4" | [turn, tilt], near=[x, y, z, metres wide], overlay="clay" (dark metal's form) | "uv", clip=, time=, size=900)  a large picture as an array: Image.fromarray(x).save("x.png")   m.render(light="product")
+m.view("3/4" | [turn, tilt], near=[x, y, z, metres wide], overlay="clay" (form) | "uv", clip=, time=, high=900)  a picture as an array: Image.fromarray(x).save("x.png")   m.render(light="product")
 write(jpeg=92): half the file. A mesh as a file: np.savez("x.npz", v=v, f=f, c=c), read wherever a .glb is
 Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin height mask; proud=.012: 255 along the crests of folds, where cloth is rubbed pale; face, mat: high's numbers, its own without high
 Leather near: grain .5 to 1 mm, 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
@@ -16,7 +16,7 @@ Leather near: grain .5 to 1 mm, 2.5 pixels a mm or more; rough .55 (.35 is vinyl
 Pictures of its own for each mat: a = m["Iron"].unwrap(2048), a.bake(the whole high), a.looks; then a + b. m[mask | ids]: those triangles
 Sooty glass is one skin: {"glass": picture, 1 clear .. 0 covered, "color": glass and soot, "rough":, "normal":, "depth": 0}. "sheer": picture, 1 nothing there
 ra.glowing(f, lo, hi, "Flame", power=12)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it
-ra.lots(f, p, n, ..)  f(p, n, ..) on all threads. First rounds: twice the cell, half the picture
+ra.lots(f, p, n, ..)  f(p, n, ..) threaded, in lots: 4096 whole is 5 GB. First rounds: twice the cell, half the picture
 by={"warts": numbers by point of high's}: yours as pictures too
 Dry cracks (paint, glaze, mud, old hide), one by one, no net: k = m.crackle(.0008 thick, much=.5, grain=way, across=2, pull= weak= rub= f(p), starts=nails, lost=.1)
   c = k(maps["p"], maps["n"]): c.high metres for dented(), c.dark 0..1, far wide, age, plate, lost
