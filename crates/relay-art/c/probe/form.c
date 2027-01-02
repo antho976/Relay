@@ -290,6 +290,30 @@ static void edges(Work *w) {
         if (AT(lifted, r) || high.p[r] <= ground || AT(o->pieces, rims.p[r].part).sheet) continue;
         if (!stands(w, rims.p[r].part, lerp(AT(s->at, ends.v[0]), AT(s->at, ends.v[1]), 0.5f))) lifted.p[r] = 1;
     }
+    // The ground a whole scene stands on, flat and open below: its rim lies at the height a game's floor has, or one sees a black gap under it from where one stands. Known by this: it goes
+    // round nearly all there is, fills that, and is low. A gown's hem goes round all too, and is high; its seam is low, and a ring.
+    typedef struct { V3 lo, hi; float over; } Round;
+    struct { Round *p; size_t n, cap; } about = {0};
+    SIZED(m, about, rims.n);
+    for (size_t i = 0; i < rims.n; i++) about.p[i] = (Round){.lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), .hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)};
+    const float zero = mostf(w->floor, 0.f), gap = mostf(0.002f * o->big, 0.003f);
+    for (size_t i = 0; i < open.n; i++) {
+        const Edge ends = AT(w->e.ends, open.p[i]);
+        Round *x = &AT(about, AT(of, top(up, ends.v[0])));
+        for (int k = 0; k < 2; k++) { x->lo = lower(x->lo, AT(s->at, ends.v[k])); x->hi = upper(x->hi, AT(s->at, ends.v[k])); }
+        const V3 a = AT(s->at, ends.v[0]), b = AT(s->at, ends.v[1]);
+        if (leastf(a.c[2], b.c[2]) > zero + gap) x->over += len(sub(a, b));
+    }
+    for (size_t i = 0; i < rims.n; i++) {
+        const Round *x = &about.p[i];
+        const ProbePiece *p = &AT(o->pieces, rims.p[i].part);
+        const float a = x->hi.c[0] - x->lo.c[0], b = x->hi.c[1] - x->lo.c[1];
+        if (a < .8f * (o->hi.c[0] - o->lo.c[0]) || b < .8f * (o->hi.c[1] - o->lo.c[1]) || p->hi.c[2] - p->lo.c[2] > .25f * leastf(a, b) || !(p->area > .5 * (double)a * (double)b) || x->hi.c[2] > zero + .05f * o->big || x->over < .5f * rims.p[i].much) continue;
+        ProbeSpots g = {0};
+        PUSH(m, g, ((ProbeSpot){.at = v3((x->lo.c[0] + x->hi.c[0]) / 2.f, x->lo.c[1], x->hi.c[2]), .much = x->hi.c[2] - zero, .many = 1, .part = p->part}));
+        tell(w, "in_air", false, F("the ground's open rim, %s round, stands up to %s over z = 0, and one sees under it from eye height: %s", probe_mm(m, (double)rims.p[i].much), probe_mm(m, (double)(x->hi.c[2] - zero)), probe_where(m, w->f, &g, 1, NULL)),
+            "its rim down to z = 0, the height of the game's floor, or a little under it", g, "m over the floor");
+    }
     Wrongs wrong;
     wrong_sides(w, &flipped, &wrong);
     turned_over(w, &wrong, &turned_, against);
@@ -798,9 +822,45 @@ static void loose(Work *w) {
     SIZED(m, hang, w->f->mats.n + 1);
     FILL(kin, 0);
     FILL(hang, 0);
+    // And by how much of it there is, of the stuff, of its largest piece and of what hangs: shards that were left beside the one skin they came off.
+    Floats all_of = {0}, main_of = {0}, hung = {0};
+    SIZED(m, all_of, w->f->mats.n + 1);
+    SIZED(m, main_of, w->f->mats.n + 1);
+    SIZED(m, hung, w->f->mats.n + 1);
+    FILL(all_of, 0.f);
+    FILL(main_of, 0.f);
+    FILL(hung, 0.f);
+    enum { QUIET, SHARD, FEW, KINDS };
+    Ids kind = {0};
+    SIZED(m, kind, groups.n);
+    FILL(kind, QUIET);
     #define STUFF_OF(piece) (AT(w->f->parts, AT(o->pieces, piece).part).mat < w->f->mats.n ? AT(w->f->parts, AT(o->pieces, piece).part).mat : w->f->mats.n)
     for (uint32_t k = 0; air.n && k < n; k++) { AT(kin, STUFF_OF(k))++; AT(hang, STUFF_OF(k)) += AT(flies, AT(slot, group.p[k])); }
-    for (int lost = 1; lost >= 0 && air.n; lost--) {
+    for (uint32_t k = 0; air.n && k < n; k++) {
+        const float a = (float)o->pieces.p[k].area;
+        AT(all_of, STUFF_OF(k)) += a;
+        AT(main_of, STUFF_OF(k)) = mostf(AT(main_of, STUFF_OF(k)), a);
+        if (AT(flies, AT(slot, group.p[k]))) AT(hung, STUFF_OF(k)) += a;
+    }
+    // Those shut in behind a wall harm nothing, and nobody finds them.
+    Flags shown = {0};
+    SIZED(m, shown, groups.n);
+    FILL(shown, 0);
+    for (size_t t = 0; air.n && t < o->seen.looks.n; t++) if (o->seen.looks.p[t]) AT(shown, AT(slot, AT(group, AT(o->piece, t)))) = 1;
+    for (size_t i = 0; air.n && i < groups.n; i++) {
+        if (!flies.p[i]) continue;
+        const uint32_t piece = groups.p[i].piece;
+        const size_t stuff = STUFF_OF(piece);
+        const ProbeMat *a = mat_of(w, AT(o->pieces, piece).part);
+        const ProbePiece *q = &AT(o->pieces, piece);
+        const float size = len(sub(q->hi, q->lo));
+        Hit under;
+        if ((a && (a->cut || a->blend || a->clear || a->glows)) || !bvh_ray(&o->tree, v3(q->mid.c[0], q->mid.c[1], q->lo.c[2] - 1e-4f * o->big), v3(0.f, 0.f, -1.f), o->big, &under)) continue;
+        if (!q->sheet && kin.p[stuff] >= 10 && hang.p[stuff] * 10 <= kin.p[stuff]) kind.p[i] = FEW;
+        else if (shown.p[i] && size < .02f * o->big && gap.p[i] < .02f * o->big && main_of.p[stuff] > .5f * all_of.p[stuff] && hung.p[stuff] < .02f * all_of.p[stuff]) kind.p[i] = SHARD;
+    }
+    static const char *const TOLD[KINDS] = {"", ", while nearly all of their stuff is one large piece", ", where nearly all others of the same stuff do"};
+    for (int lost = KINDS - 1; lost >= 0 && air.n; lost--) {
         ProbeSpots some = {0};
         Ids these = {0};
         Flags is = {0};
@@ -809,19 +869,14 @@ static void loose(Work *w) {
         bool goods = false;             // a packet, a tooth: nobody takes those out
         for (size_t i = 0, k = 0; i < groups.n; i++) {
             if (!flies.p[i]) continue;
-            const uint32_t piece = groups.p[i].piece;
-            const size_t stuff = STUFF_OF(piece);
-            const ProbeMat *a = mat_of(w, AT(o->pieces, piece).part);
-            const ProbePiece *q = &AT(o->pieces, piece);
-            Hit under;
-            const bool own = kin.p[stuff] >= 10 && hang.p[stuff] * 10 <= kin.p[stuff] && !q->sheet && bvh_ray(&o->tree, v3(q->mid.c[0], q->mid.c[1], q->lo.c[2] - 1e-4f * o->big), v3(0.f, 0.f, -1.f), o->big, &under) && !(a && (a->cut || a->blend || a->clear || a->glows));
-            if (own == (lost == 1)) { PUSH(m, some, AT(air, k)); is.p[i] = 1; goods |= len(sub(q->hi, q->lo)) > .015f * o->big; }
+            const ProbePiece *q = &AT(o->pieces, groups.p[i].piece);
+            if (AT(kind, i) == (uint32_t)lost) { PUSH(m, some, AT(air, k)); is.p[i] = 1; goods |= len(sub(q->hi, q->lo)) > .015f * o->big; }
             k++;
         }
         for (uint32_t k = 0; w->f->marked && k < n; k++) if (AT(is, AT(slot, group.p[k]))) PUSH(m, these, k);
         if (!some.n) continue;
         const ProbeSpots g = probe_grouped(m, &some, 0.f);
-        ProbeFind *l = tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing%s: %s", some.n, some.n == 1 ? " hangs" : "s hang", lost ? ", where nearly all others of the same stuff do" : "", probe_where(m, w->f, &g, 3, also_of)), goods ? "bring each to what it belongs to, as far as is said" : "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing");
+        ProbeFind *l = tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing%s: %s", some.n, some.n == 1 ? " hangs" : "s hang", TOLD[lost], probe_where(m, w->f, &g, 3, also_of)), goods ? "bring each to what it belongs to, as far as is said" : "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing");
         l->marks = pieces_marked(w, &these);
         l->quiet = !lost;
     }
