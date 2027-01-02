@@ -843,34 +843,6 @@ fn the_strips_of_hair_are_a_second_mesh_of_one_asset() {
     assert!(said["one"] == true && said["kind"] == "static", "{said}");
 }
 
-/// Light comes through a beast's coat in its own colour; a head of hair is as it was.
-#[test]
-fn light_comes_through_a_beasts_coat_and_not_through_a_head_of_hair() {
-    let dir = tempfile::tempdir().unwrap();
-    let said = |triangles: usize| {
-        let text = {
-            let doc = json!({
-                "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "SM_Pup", "mesh": 0}], "buffers": [{"byteLength": 36 + triangles * 6}],
-                "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": triangles * 6}],
-                "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}, {"bufferView": 1, "componentType": 5123, "count": triangles * 3, "type": "SCALAR"}],
-                "materials": Draw::pup().stuffs, "meshes": [{"name": "SM_Pup", "primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 1}]}],
-            });
-            let mut text = doc.to_string().into_bytes();
-            while !text.len().is_multiple_of(4) { text.push(b' ') }
-            text
-        };
-        let mut bin: Vec<u8> = [0_f32, 0., 0., 0.1, 0., 0., 0., 0.1, 0.].iter().flat_map(|x| x.to_le_bytes()).collect();
-        for _ in 0..triangles { bin.extend([0_u8, 0, 1, 0, 2, 0]); }
-        let size = |n: usize| (n as u32).to_le_bytes();
-        let file = dir.path().join("SM_Pup.glb");
-        std::fs::write(&file, [b"glTF\x02\0\0\0".as_slice(), &size(28 + text.len() + bin.len()), &size(text.len()), b"JSON", &text, &size(bin.len()), b"BIN\0", &bin].concat()).unwrap();
-        let fur = facts(&file, &[]).unwrap()["materials"][1]["special"].clone();
-        (fur["Through"].as_f64(), fur["Inner"].as_f64(), fur["Bright"].as_f64(), fur["Casts"].as_f64())
-    };
-    assert_eq!(said(50_000), (Some(0.25), Some(0.1), Some(0.73), Some(0.75)));
-    assert_eq!(said(30_000), (None, None, Some(0.73), Some(0.75)));
-}
-
 /// What stands for others far away: its own materials, and the last LOD of what it stands for.
 #[test]
 fn what_stands_far_away_turns_to_the_eye_and_is_the_last_lod() {

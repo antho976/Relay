@@ -231,12 +231,6 @@ impl Glb {
         [&texture["name"], &image["name"]].into_iter().find_map(|name| name.as_str().filter(|name| !name.is_empty())).map(sane)
     }
 
-    /// Whether its strips of hair are a beast's coat, by how many triangles they have: a head of hair has fewer.
-    fn coated(&self) -> bool {
-        let strips = |part: &&Value| self.at("materials", &part["material"])["extras"]["relay"]["strips"].as_f64() > Some(0.);
-        self.list("meshes").iter().flat_map(|mesh| mesh["primitives"].as_array().into_iter().flatten()).filter(strips).map(|part| self.at("accessors", &part["indices"])["count"].as_u64().unwrap_or(0) / 3).sum::<u64>() >= 40_000
-    }
-
     /// Everything the shape of the mesh is made of, wherever it lies in the file.
     fn shape(&self) -> String {
         let mut hash = md5::Md5::default();
@@ -497,7 +491,6 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     let far = grown::far(&manifest, &stem);
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
     let mut materials = Vec::new();
-    let coated = glb.coated();
     // The pictures that have holes where needles have none: at what alpha they end.
     let mut holed: BTreeMap<String, f64> = BTreeMap::new();
     for (at, material) in glb.list("materials").iter().enumerate() {
@@ -528,11 +521,6 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
         let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
-        // A beast's coat is deep: light comes through its strips in their own colour, and a part of its shine has it too.
-        // Hair combed smooth on a head got darker and redder by it, and keeps its numbers.
-        if coated && material["extras"]["relay"]["strips"].as_f64() > Some(0.) && one["special"]["kind"] == "Fur" {
-            for (name, value) in [("Through", 0.25), ("Inner", 0.1)] { one["special"][name] = json!(value); }
-        }
         if let (Some(clear), "Glass") = (clear, one["special"]["kind"].as_str().unwrap_or_default()) { one["pictures"]["clear"] = json!(clear); }
         // Marks melt into what they lie on and have one side, whatever a file with only their name says.
         if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"], one["pictures"]) = (json!("BLEND"), json!(false), grown::drawn(&manifest, material["name"].as_str().unwrap_or_default())); }

@@ -490,9 +490,9 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   default lit materials and these strips are not; relay-art's own pictures have the normals and no anisotropy either.
   A hair has two lights, a narrow white one off its face and a wider one that was inside it and has its colour; all of it white was a grey film over a brown coat. The file says
   both: what the plain face throws back has the hair's colour (`KHR_materials_specular`, `_ior`), and a thin coat over it is the white (`KHR_materials_clearcoat`). Read again,
-  neither is the maker's own gloss. For a beast's coat (40,000 triangles of strips and more) `M_Art_Fur` has the same by `Inner`, and by `Through` lets light come through a strip in the coat's own colour, so that what lies between
-  strips is dark and warm as it is between real hairs, not green-grey. A dark hair lets next to none in (`Dark`: by the fourth power of how light it is, all from .2 on), or a dark brown coat glows brick red between its locks; combed hair on a head got darker by it and has neither. What no viewer shows as it is: strips throw hard shadows on one another, and a .glb cannot say that one
-  throws none. In Blender the gaps of a shag are a tenth as light as the coat, among real hairs near a half; neither paint nor light let through mends it, and both made the whole coat darker.
+  neither is the maker's own gloss. What no viewer shows as it is: strips throw hard shadows on one another, and a .glb cannot say that one
+  throws none. In Blender the gaps of a shag are a tenth as light as the coat, among real hairs near a half; neither paint nor light let through mends it, and both made the whole coat darker. In Unreal a coat's gaps are as light as among real hairs. There too
+  light let through the strips in the coat's own colour was tried, and nearer to real hairs by the numbers: of two pairs of blind judges one had it better on pale coats, the other too orange, all four worse or the same on dark ones.
   `SK_X` by itself has strips at every distance. It needs the plugins Groom (`HairStrands`) and Alembic Groom Importer (`AlembicHairImporter`), both off
   in a new project; without them the import says so and brings the strips. The strands go with the skin at their roots: they do not swing.
 

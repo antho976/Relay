@@ -96,15 +96,6 @@ nodes, pins = [], {}
 g["FURS"]["Fur"](g["Graph"](Obj(), "M_Art_Fur", lambda cls, x, y, **have: nodes.append(Node(cls=cls, fed={}, **have)) or nodes[-1], lambda a, pin, b, onto: b.fed.__setitem__(onto, (a, pin))))
 faces = pins["MP_NORMAL"][0]
 check("Way" in faces.fed and faces.fed["Way"][0].parameter_name == "NormalMap" and faces.fed["Way"][0].sampler_type == "SAMPLERTYPE_NORMAL", "a coat's hairs do not face as their picture says: %s" % sorted(faces.fed))
-# What light comes through it, and what of its shine was inside a hair, have the coat's own colour, and a dark hair lets next to none in: a dark brown coat glowed brick red.
-lets, inner, keeps = (getattr(pins.get(pin, (None, ""))[0], "fed", {}) for pin in ("MP_SUBSURFACE_COLOR", "MP_METALLIC", "MP_BASE_COLOR"))
-check("Hue" in lets and lets["Hue"][0] is keeps.get("Hue", (None,))[0] and lets["Through"][0].parameter_name == "Through" and lets["Warm"][0].parameter_name == "Warm", "what comes through a coat is not of its colour")
-check("Inner" in inner and inner["Inner"][0].parameter_name == "Inner" and inner["Inner"][0].default_value == 0, "how much of its light was inside a hair")
-check("Open" in lets and all(one.get("Open", (None,))[0] is lets["Open"][0] for one in (inner, keeps)) and lets["Open"][0].fed["Hue"][0] is lets["Hue"][0], "a dark coat lets as much light in as a light one")
-if "Open" in lets:
-    dark = lets["Open"][0].fed["Dark"][0].default_value
-    let = lambda most: eval(g["FUR_OPEN"][len("return "):].rstrip(";"), {"saturate": lambda x: min(max(x, 0), 1), "pow": pow, "max": max, "Hue": Obj(r=most, g=most / 2, b=most / 3), "Dark": dark})
-    check(let(0.2) == 1 and let(0.08) < 0.2 and let(0.02) < 0.01, "how much light goes into a hair: %s" % [let(0.2), let(0.08), let(0.02)])
 for n, node in enumerate([one for one in nodes if one.cls == "Custom"]):
     inputs = [one.input_name for one in node.inputs]
     check(sorted(inputs) == sorted(node.fed) and all(name in node.code for name in inputs), "%s: every input is fed and read: %s" % (node.description, inputs))
