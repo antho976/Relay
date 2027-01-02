@@ -54,8 +54,8 @@ typedef struct {
 } ClothRules;
 
 enum { FELL = 0, BURST = 1, TORN = 2, STOPPED = 3, NOT_CLOTH = 4 };
-/// `away`: how far from its place what was led still is, the furthest, and which point that is.
-typedef struct { uint32_t what, point, late; double seconds, t, by, away; double speed[2]; D3 where; size_t steps; } ClothFell;
+/// `away`: how far from its place what was led still is, the furthest, and which point that is; `own`: it is the cloth itself that lies in its way.
+typedef struct { uint32_t what, point, late; double seconds, t, by, away; double speed[2]; D3 where; size_t steps; bool own; } ClothFell;
 
 ClothFell cloth_fall(const ClothBody *b, const ClothRules *r);
 
@@ -73,6 +73,8 @@ void apart_posts(Apart *a, size_t first, double off, double rub);
 bool apart_start(Apart *a, D3s x);     // false: it lies too far apart to be looked at
 void apart_push(Apart *a, D3s was, D3s x, Reals w, double rub);
 void apart_stop(Apart *a, D3s was, D3s x);
+/// Whether the cloth itself, and no post, held `v` back by more than half in the last apart_stop.
+bool apart_held(const Apart *a, uint32_t v);
 void cloth_weights(D3 p, D3 a, D3 b, D3 c, double out[3]);
 /// Takes the cloth from `x`, which is changed, as far towards `to` as it goes without going through itself, in `times` steps at the most.
 void apart_go(Apart *a, D3s x, D3s to, size_t times);

@@ -48,6 +48,7 @@ struct Apart {
     PierceHeaps cuts;
     Flags old, some, will;
     Reals held_back, by;
+    Ids held_by;                          // which of those that met holds a point back, where one does
 };
 
 void cloth_weights(D3 p, D3 a, D3 b, D3 c, double out[3]) {
@@ -552,6 +553,7 @@ void apart_stop(Apart *a, D3s was, D3s x) {
     }
     SIZED(a->mem, a->held_back, x.n);
     FILL(a->held_back, 1.);
+    SIZED(a->mem, a->held_by, x.n);
     for (size_t j = 0; j < a->met.n; j++) {
         const Meet *m = &AT(a->met, j).m;
         const Pair *p = &AT(a->pairs, AT(a->met, j).i);
@@ -565,7 +567,8 @@ void apart_stop(Apart *a, D3s was, D3s x) {
             if (-to[i] <= may) continue;
             double from = most(from_plane(p, m, k, i, was, was), 0.);
             double *s = &AT(a->held_back, p->v[i]);
-            *s = least(*s, within((from + may) / (from - to[i]), 0., 1.));
+            const double to_ = within((from + may) / (from - to[i]), 0., 1.);
+            if (to_ < *s) { *s = to_; AT(a->held_by, p->v[i]) = (uint32_t)j; }
         }
     }
     D3 m = d3(0., 0., 0.);
@@ -589,6 +592,10 @@ void apart_stop(Apart *a, D3s was, D3s x) {
     for (size_t e = 0; e < a->edges.n; e++) { Edge f = AT(a->edges, e); AT(a->edge_went, e) += most(AT(a->by, f.v[0]), AT(a->by, f.v[1])); }
 }
 
+bool apart_held(const Apart *a, uint32_t v) {
+    if (v >= a->held_back.n || !(AT(a->held_back, v) < 0.5)) return false;
+    return !AT(a->pairs, AT(a->met, AT(a->held_by, v)).i).post;
+}
 Edges apart_edges(const Apart *a) { return a->edges; }
 
 /// Every edge that goes through a face.

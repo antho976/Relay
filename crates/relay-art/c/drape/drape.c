@@ -698,6 +698,74 @@ static void grown(Mem *m, const ClothSewn *b, const ClothBody *body, const Cloth
         if (cloth_fall(&o, &u).what != FELL) return;
     }
 }
+LIST(ClothLed, ClothLeds);
+/// How far each is from the nearest of those that are 0 already, along the threads.
+static void threads_to(const ClothSewn *b, Reals far) {
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t i = 0; i < b->ties.n; i++) {
+            const Tie *t = &AT(b->ties, i);
+            double *x = &AT(far, t->v[0]), *y = &AT(far, t->v[1]);
+            if (*x > *y + t->rest) { *x = *y + t->rest; more = true; }
+            if (*y > *x + t->rest) { *y = *x + t->rest; more = true; }
+        }
+    }
+}
+/// The cloth as it began, `was`, with what is led at its place already and the rest of it gone along, less and less towards what holds it: between them it goes out in a
+/// bow as deep as there is cloth for, to the side of it those places are on (`side` 0), to the other (1), or down (2). False: something it lies on is on the way there.
+static bool bowed(Mem *m, const Ground *g, ClothSewn *b, D3s was, ClothLeds led, D3s post, Tris posts, D3 down, int side) {
+    const size_t n = was.n;
+    LIST(Reals, Fars);
+    Fars far = {0};
+    Flags is_led = {0};
+    ZEROED(m, is_led, n);
+    for (size_t i = 0; i < led.n; i++) AT(is_led, AT(led, i).p) = 1;
+    for (size_t i = 0; i <= led.n; i++) {
+        Reals f = {0};
+        SIZED(m, f, n);
+        FILL(f, MOST);
+        if (i < led.n) AT(f, AT(led, i).p) = 0.;
+        else for (size_t k = 0; k < n; k++) if (AT(b->held, k) && !AT(is_led, k)) AT(f, k) = 0.;
+        threads_to(b, f);
+        PUSH(m, far, f);
+    }
+    const Reals fast = AT(far, led.n);
+    const D3s ways = drape_ways(m, was, b->tris);
+    for (size_t k = 0; k < n; k++) {
+        if (AT(b->held, k) && !AT(is_led, k)) { AT(b->at, k) = AT(was, k); continue; }
+        // Each has its say by how near it is, and what is held fast has its own, which is to stay.
+        double all = AT(fast, k) < MOST ? 1. / most(AT(fast, k), 1e-9) : 0.;
+        D3 by = d3(0., 0., 0.);
+        for (size_t i = 0; i < led.n; i++) {
+            const double d = AT(AT(far, i), k);
+            if (!(d < MOST)) continue;
+            const uint32_t p = AT(led, i).p;
+            const double near = 1. / most(d, 1e-9), rest = AT(fast, p);
+            const D3 to = dsub(AT(led, i).to, AT(was, p)), out = AT(ways, p);
+            // Two straight legs to the lowest of the bow would take all of the cloth; round, it is a little less deep.
+            const double share_ = AT(fast, k) < MOST ? near / (near + 1. / most(AT(fast, k), 1e-9)) : 1.;
+            double across = MOST;
+            for (size_t q = 0; rest < MOST && q < n; q++) if (AT(b->held, q) && !AT(is_led, q)) across = least(across, dlen(dsub(AT(led, i).to, AT(was, q))));
+            const double deep = rest < MOST && across < rest ? 0.45 * sqrt(rest * rest - across * across) * sin(3.14159265358979 * share_) : 0.;
+            const D3 way = side == 2 ? down : dmul(out, (ddot(to, out) < 0.) == (side == 0) ? -1. : 1.);
+            by = dadd(by, dmul(dadd(to, dmul(way, deep)), near));
+            all += near;
+        }
+        AT(b->at, k) = all > 0. ? dadd(AT(was, k), dmul(by, 1. / all)) : AT(was, k);
+    }
+    for (size_t i = 0; i < led.n; i++) AT(b->at, AT(led, i).p) = AT(led, i).to;
+    enum { STEPS = 12 };
+    for (size_t k = 0; k < n; k++) {
+        const D3 a = AT(was, k), z = AT(b->at, k), d = dsub(z, a);
+        for (int s = 1; s < STEPS; s++) {
+            const D3 p = dadd(a, dmul(d, (double)s / (double)STEPS));
+            if (g->on.floored && p.c[2] < g->on.floor && a.c[2] > g->on.floor) return false;
+            for (size_t w = 0; w < g->on.walls.n; w++) { double in; D3 at, way; if (wall_look((void *)(uintptr_t)g, w, &p, 0.25f, &in, &at, &way) && in < -0.004) return false; }
+        }
+        for (size_t t = 0; t < posts.n; t++) { const Tri v = AT(posts, t); double s; if (cloth_pierces(a, z, AT(post, v.v[0]), AT(post, v.v[1]), AT(post, v.v[2]), &s)) return false; }
+    }
+    return true;
+}
 LIST(ClothShare, PatchShares);
 typedef struct { Reals hold, keep; D3s home; PatchShares of; size_t patches; } Laid;
 /// What draws a level back to where it was laid.
@@ -841,8 +909,7 @@ static Why falls(Mem *m, const DrapeCloth *c, Level *l, const Ground *g, const T
     // Gathers go on sorting themselves out for longer; and who gives it more time than is usual gives it here too, or it would lie no stiller for it.
     const double time = first ? set->time : least(most(most(3600. / rate, 0.3), l->gathered < 1. ? 0.6 * set->time : set->time > drape_usual().time ? 0.4 * set->time : 0.), set->time);
     const double from = first ? 0. : time;
-    LIST(ClothLed, Leds);
-    Leds led = {0};
+    ClothLeds led = {0};
     if (first) for (size_t i = 0; i < l->few.from.n; i++) { const uint32_t p = AT(l->few.from, i); if (AT(tied->led, p)) PUSH(m, led, ((ClothLed){(uint32_t)i, AT(tied->to, p)})); }
     D3s post = {0};
     Tris posts = {0};
@@ -878,7 +945,22 @@ static Why falls(Mem *m, const DrapeCloth *c, Level *l, const Ground *g, const T
         .gravity = 9.81 * set->gravity / heavy, .air = set->fabric.air, .time = from + time + (led.n ? tied->seconds : 0.), .from = from, .led = led.n ? tied->seconds : 0., .bound = first && bound.n ? CLOSES : 0., .rate = rate, .easy = first || !last ? 2.5 : 1., .threads = on.threads, .floored = on.floored, .rub = c->hold.n ? 1. : LOOSE,
         .torn = 4. / l->gathered};          // what is let in beside the pins has to be drawn out as far as it was cut first
     if (first) grown(m, &b, &body, &r, l->gathered < 1.);
+    const D3s began = led.n ? COPY_OF(m, b.at) : (D3s){0};
     l->fell = cloth_fall(&all_, &r);
+    // Pulled straight to its place along the cloth, a corner bunches that up before it until its own folds stop it. So the cloth is laid in a bow with all of it there
+    // already, on the side its place is on, then on the other, then hanging down, and falls from that. The first that comes there is taken, or what came nearest.
+    if (led.n && (l->fell.own || l->fell.what == TORN) && l->fell.away > 0.003) {
+        D3s best = COPY_OF(m, b.at);
+        for (int k = 0; k < 3 && (l->fell.what != FELL || l->fell.away > 0.003) && l->fell.what != STOPPED; k++) {
+            if (!bowed(m, g, &b, began, led, post, posts, set->down, k)) continue;
+            cloth_out_of(&b, &on, set->gap, on.least);
+            if (!cloth_freed(&b, &on)) continue;
+            grown(m, &b, &body, &r, true);
+            const ClothFell now = cloth_fall(&all_, &r);
+            if (now.what == STOPPED || (now.what == FELL && (l->fell.what != FELL || now.away < l->fell.away))) { l->fell = now; copy(best.p, b.at.p, best.n * sizeof *best.p); }
+        }
+        copy(b.at.p, best.p, best.n * sizeof *best.p);
+    }
     const ClothFell f = l->fell;
     if (f.what == STOPPED) return "nobody waits for this cloth any longer";
     if (f.what == NOT_CLOTH) return "this is no cloth: a number in it is none";
@@ -1263,6 +1345,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
     const double finest = whole_ ? side : fold > 0. ? fold : most(sqrt(0.7 * area / (double)top), even ? side * 0.9 : 0.);
     double short_ = 0.;
     uint32_t late = NOT_ONE;
+    bool own_folds = false;                                // what kept that from its place was the cloth itself
     Level last = {0};
     Flags tied_to = COPY_OF(m, c->pin);                    // what is led goes along with the cloth until it is there
     for (size_t i = 0; i < tied_to.n; i++) if (AT(tied.led, i)) AT(tied_to, i) = 0;
@@ -1299,7 +1382,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
             const D3 by = AT(tied.led, p) ? dsub(AT(l.now, i), AT(tied.to, p)) : d3(0., 0., 0.);
             if (!(dlen(by) > 0.003)) continue;
             for (size_t q = 0; q < c->at.n; q++) if (AT(tied.led, q) == 1 && root_of(one_tie, (uint32_t)q) == root_of(one_tie, p)) { AT(tied.to, q) = dadd(AT(tied.to, q), by); AT(tied.led, q) = 2; AT(c->pin, q) = 2; }
-            if (dlen(by) > short_) { short_ = dlen(by); late = p; }
+            if (dlen(by) > short_) { short_ = dlen(by); late = p; own_folds = l.fell.own; }
         }
         now = l.few.from.n == c->at.n ? l.now : drape_moved(m, c->at, c->tris, &l.few, drape_holds(m, c->at, &l.few, threads), l.now, tied_to, threads);
         for (size_t i = 0; i < tied.to.n; i++) if (AT(tied.led, i)) AT(now, i) = AT(tied.to, i);
@@ -1316,7 +1399,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
         double thick = 0.;
         for (size_t i = 0; i < tied.posts.n; i++) { double d; D3 on, way; if (cloth_wall_look(AT(tied.posts, i).wall, is, 0.05f, &d, &on, &way)) thick = most(thick, AT(tied.posts, i).thick); }
         if (short_ > thick)
-        FAULT(m, faults, AT(j.own, late), is, 0.15 + short_, "point %u was to be tied at %s, and the cloth cannot come there%s%s: it was tied %.0f mm from it, at %s", AT(j.own, late), spot3(m, at), by ? " past " : "", by ? by : "", short_ * 1e3, spot3(m, is));
+        FAULT(m, faults, AT(j.own, late), is, 0.15 + short_, "point %u was to be tied at %s, and %s%s%s: it was tied %.0f mm from it, at %s", AT(j.own, late), spot3(m, at), own_folds ? "its own folds lay before it, whichever way it was led: lead it part of the way in a settled() before this one" : "the cloth cannot come there", by && !own_folds ? " past " : "", by && !own_folds ? by : "", short_ * 1e3, spot3(m, is));
     }
 
     const size_t ends = faults.n;
@@ -1389,7 +1472,10 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
         FAULT(m, faults, AT(j.own, p), there, 0.2 + AT(last.tight, tight), "stretched over %.0f%% at %.0f%% of it, the most %.0f%% at point %u %s: %s", much * 100., 100. * (double)far / (double)last.by.n, AT(last.tight, tight) * 100., AT(j.own, p), spot3(m, there),
             through_itself(m, tied.laid, &last, threads, tight, &cross) ? drape_why(m, "two layers of it go through each other at %s as you laid it, and each is kept off the other: lay one %.0f mm over the other there", spot3(m, cross), ceil(set->gap * 1300.)) : (apart_ = held_apart(m, &j.c, &tied, &last, set, tight)) ? apart_ : last.gathered < 1. && AT(last.beside, tight) ? drape_why(m, "it is gathered into as little as %.0f%% of its width there, more than its folds have room for: pin it on a longer line, or cut it less wide", last.gathered * 100.) : "more slack there, or less that holds it");
     }
-    if (fold > 0. && own_side * 0.7 > FOLD_STEP * fold_size(c, set) * 2.5) {
+    // Held all over, or flat and with nothing to move it, it came out as it was laid: there are no folds to be too large.
+    double went = 0.;
+    for (size_t i = 0; fold > 0. && i < now.n && i < c->at.n; i++) went = most(went, dlen(dsub(AT(now, i), AT(c->at, i))));
+    if (went > 1e-3 && own_side * 0.7 > FOLD_STEP * fold_size(c, set) * 2.5) {
         const double want = FOLD_STEP * fold_size(c, set) * 1.5;
         FAULT(m, faults, 0, AT(now, 0), 0.1, "its folds want points %.0f mm apart and they are %.0f mm, so they came out large and soft: finer=%.0f", want * 1e3, own_side * 1e3, within(ceil(log2(own_side / want) - 0.3), 1., 3.));
     }
