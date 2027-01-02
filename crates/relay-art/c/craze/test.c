@@ -149,13 +149,19 @@ static void odd(Mem *m, int n) {
         dice = 77u + mark;
         Layer l = {0};
         piece(m, &l, v3(0.f, 0.f, 0.f), .03, .03, .0025, 5, 5);
-        for (int k = (int)(roll() * 6.); k--;) AT(l.at, (size_t)(roll() * (double)l.at.n)).c[(int)(roll() * 3.)] = (float)((roll() - .5) * .05);           // places not on their triangles any more
-        for (int k = (int)(roll() * 6.); k--;) AT(l.f, (size_t)(roll() * (double)l.f.n)).v[(int)(roll() * 3.)] = (uint32_t)(roll() * (double)l.at.n);      // holes, three at an edge, no area
-        for (int k = (int)(roll() * 30.); k--;) AT(l.on.tri, (size_t)(roll() * (double)l.on.at.n)) = (uint32_t)(roll() * (double)l.f.n);
-        for (int k = (int)(roll() * 30.); k--;) AT(l.on.deep, (size_t)(roll() * (double)l.on.at.n)) = (float)(.0008 + roll() * .006);
-        for (int k = (int)(roll() * 30.); k--;) AT(l.on.pull, (size_t)(roll() * (double)l.on.at.n)) = (float)(roll() * 1000.);
-        if (i % 3 == 0) for (size_t k = 0; k < l.on.at.n; k++) PUSH(m, l.on.grain, v3((float)(roll() - .5), (float)(roll() - .5), i % 2 ? 0.f : (float)(1e5 * roll())));
-        const Craze how = {.across = .05 + roll() * (i % 4 ? 2. : 20.), .far = .1 + roll() * 6., .rough = roll() * 4., .sharp = roll() * 2. - 1., .seed = mark};
+        // Each roll in a line of its own: in what order those of one line are thrown is the compiler's to say.
+        double a, b, d;
+#define ROLLS (a = roll(), b = roll(), d = roll())
+        for (int k = (int)(roll() * 6.); k--;) { ROLLS; AT(l.at, (size_t)(a * (double)l.at.n)).c[(int)(b * 3.)] = (float)((d - .5) * .05); }           // places not on their triangles any more
+        for (int k = (int)(roll() * 6.); k--;) { ROLLS; AT(l.f, (size_t)(a * (double)l.f.n)).v[(int)(b * 3.)] = (uint32_t)(d * (double)l.at.n); }      // holes, three at an edge, no area
+        for (int k = (int)(roll() * 30.); k--;) { ROLLS; AT(l.on.tri, (size_t)(a * (double)l.on.at.n)) = (uint32_t)(b * (double)l.f.n); }
+        for (int k = (int)(roll() * 30.); k--;) { ROLLS; AT(l.on.deep, (size_t)(a * (double)l.on.at.n)) = (float)(.0008 + b * .006); }
+        for (int k = (int)(roll() * 30.); k--;) { ROLLS; AT(l.on.pull, (size_t)(a * (double)l.on.at.n)) = (float)(b * 1000.); }
+        if (i % 3 == 0) for (size_t k = 0; k < l.on.at.n; k++) { ROLLS; PUSH(m, l.on.grain, v3((float)(a - .5), (float)(b - .5), i % 2 ? 0.f : (float)(1e5 * d))); }
+        ROLLS;
+        const double sharp = roll() * 2. - 1.;
+#undef ROLLS
+        const Craze how = {.across = .05 + a * (i % 4 ? 2. : 20.), .far = .1 + b * 6., .rough = d * 4., .sharp = sharp, .seed = mark};
         const Crazed c = craze_all(m, &l.at, &l.f, &l.on, &how, 1);
         sound(m, &l, &c);
         for (size_t k = 0; k < c.bits.n; k++) if (len(AT(c.bits, k).b) > .2f) SAY("%d: a crack runs off into the air, %g m from a skin of 3 cm\n", i, (double)len(AT(c.bits, k).b));
