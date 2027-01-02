@@ -10,7 +10,7 @@ static const float FAR = 0.25f;      // past this nothing is looked for
 typedef struct { D3 at; double good; D3 q, n; float far; bool plane; } Near;
 typedef struct { double deep; D3 way; bool is, firm; } Hit;
 static double rubs(const ClothRules *r, bool firm) { return firm && r->grip > 0. ? r->grip : r->friction; }
-typedef struct { Hit at[3]; } Hits;
+typedef struct { Hit at[3]; uint32_t tie; } Hits;
 LIST(Near, Nears);
 LIST(Hits, AllHits);
 LIST(Tie, Ties);
@@ -21,7 +21,7 @@ typedef struct {
     D3s x, was;
     Reals w;
     Nears near, mid;
-    AllHits hits;
+    AllHits hits; Ids struck;      // `struck`: how many of each piece's ties touch
     Ties ties;
     size_t step;
 } Fall;
@@ -56,14 +56,14 @@ static void push(D3 *p, D3 before, double deep, D3 n, double share, double frict
 enum { MANY_TIES = 4096, MANY_POINTS = 2048 };
 static const double SHARES[3] = {0.5, 0.25, 0.75};
 
-/// Halfway along each tie, half of them a step; and at its quarters where it goes over a sharp edge.
+/// Halfway along each tie, half of them a step; and at its quarters where it goes over a sharp edge. Those that touch go to the head of this piece's own part.
 static void ties_on_walls(void *of, size_t from, size_t to) {
     Fall *f = of;
     size_t k = f->r->walls;
+    uint32_t n = 0;
     for (size_t i = from; i < to; i++) {
-        Hits *out = &AT(f->hits, i);
-        for (int s = 0; s < 3; s++) out->at[s].is = false;
         if (i % 2 != f->step % 2) continue;
+        Hits one = {.tie = (uint32_t)i}, *out = &one;
         const uint32_t *v = AT(f->ties, i).v;
         for (size_t j = 0; j < k; j++) {
             const Near *a = &AT(f->near, v[0] * k + j), *b = &AT(f->near, v[1] * k + j);
@@ -82,7 +82,9 @@ static void ties_on_walls(void *of, size_t from, size_t to) {
                 if (touch(f->r, j, m, &AT(f->mid, (i * k + j) * 3 + (size_t)s), f->r->least, &deep, &way) && (!out->at[s].is || deep > out->at[s].deep)) out->at[s] = (Hit){deep, way, true, j >= f->r->firm};
             }
         }
+        if (one.at[0].is || one.at[1].is || one.at[2].is) AT(f->hits, from + n++) = one;
     }
+    AT(f->struck, from / MANY_TIES) = n;
 }
 static void points_on_walls(void *of, size_t from, size_t to) {
     Fall *f = of;
@@ -304,13 +306,13 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
         SIZED(&mem, gone, b->patches);
         for (size_t i = 0; i < n; i++) for (int j = 0; j < 3; j++) AT(parts, b->of[i].v[j]) += b->keep[i] * b->of[i].w[j];
     }
-    ClothPull *held = cloth_pull_new(&mem, b, w, pull, r->gravity, dt / (double)turns, turns);
+    ClothPull *held = cloth_pull_new(&mem, b, w, pull, r->gravity, dt / (double)turns, turns, r->threads);
     Fall f = {.r = r, .x = x, .was = was, .w = w, .ties = ties};
     SIZED(&mem, f.near, n * k);
     SIZED(&mem, f.mid, ties.n * k * 3);
     FILL(f.near, ((Near){.good = -1., .far = FAR}));
     FILL(f.mid, ((Near){.good = -1., .far = FAR}));
-    if (k) SIZED(&mem, f.hits, ties.n);
+    if (k) { SIZED(&mem, f.hits, ties.n); SIZED(&mem, f.struck, (ties.n + MANY_TIES - 1) / MANY_TIES); }
     Tris faces = tris;
     if (b->n_post_tris) {
         faces = (Tris){0};
@@ -421,11 +423,12 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
         if (k) {
             f.step = step;
             share(ties.n, MANY_TIES, r->threads, ties_on_walls, &f);
-            for (size_t i = 0; i < ties.n; i++) for (int s = 0; s < 3; s++) {
-                const Hit *h = &AT(f.hits, i).at[s];
+            for (size_t piece = 0; piece < f.struck.n; piece++) for (size_t j = 0; j < AT(f.struck, piece); j++) for (int s = 0; s < 3; s++) {
+                const Hits *one = &AT(f.hits, piece * MANY_TIES + j);
+                const Hit *h = &one->at[s];
                 if (!h->is) continue;
                 for (int e = 0; e < 2; e++) {
-                    uint32_t p = AT(ties, i).v[e];
+                    uint32_t p = AT(ties, one->tie).v[e];
                     double part = e ? SHARES[s] : 1. - SHARES[s];
                     if (AT(w, p) > 0.) push(&AT(x, p), AT(was, p), h->deep, h->way, 0.35 * part / (part * part + (1. - part) * (1. - part)), rubs(r, h->firm));
                 }

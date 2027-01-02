@@ -1,5 +1,6 @@
 // The C by itself, with no Rust round it, for the tools that find memory errors and threads that clash (check.sh).
 //   test falls        cloths of several kinds on one thread and on eight: the same to the last bit
+//   test slabs        cloths large enough that their threads and bends are shared out by slabs: as on one thread
 //   test fuzz <n>     n cloths spoilt at random: each falls, or is refused, or bursts, and no memory is touched that is not its own
 //   test race <n>     n falls at once from as many threads
 //   test wear <n>     clothes on a made-up body on n threads: each kind cut, let fall, trimmed with all there is, and swaying
@@ -10,6 +11,7 @@
 //   test sewn         cloth in every fold there is, and rows, ribbons and straps along it
 // run: falls
 // run: pulls
+// run: slabs
 // run: whole
 // run: fuzz 600
 // run: wear 1
@@ -17,6 +19,7 @@
 // run: sewn
 // run: fork
 // threads: race 4
+// threads: slabs
 // threads: wear 8
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,6 +91,32 @@ static int falls(void) {
         ClothFell f = cloth_fall(&a.b, &a.r), g = cloth_fall(&b.b, &b.r);
         bool same = f.what == g.what && f.steps == g.steps && !memcmp(a.at.p, b.at.p, a.at.n * sizeof(D3));
         printf("kind %d: %zu points, %zu steps, ended %u, one thread and eight %s\n", kind, a.at.n, f.steps, f.what, same ? "the same" : "NOT THE SAME");
+        mem_close(&a.mem); mem_close(&b.mem);
+        if (!same || f.what != FELL) return 1;
+    }
+    return 0;
+}
+
+static int slabs(void) {
+    for (int kind = 0; kind < 3; kind++) {
+        Case a, b;
+        for (int k = 0; k < 2; k++) {
+            Case *c = k ? &b : &a;
+            lay(c, 80, kind ? 3 : 1, 7, k ? 8 : 1, kind);
+            c->r.rate = 3000.;
+            c->r.time = 0.03;
+            // And drawn back to where it was laid, with a fold that gives way.
+            if (kind == 2) {
+                Reals hold = {0};
+                D3s home = {0};
+                for (size_t v = 0; v < c->at.n; v++) { PUSH(&c->mem, hold, v % 3 ? 2000. : 0.); PUSH(&c->mem, home, AT(c->at, v)); }
+                for (size_t i = 0; i < c->bends.n; i++) AT(c->bends, i).crease = 1e-4;
+                c->b.hold = hold.p; c->b.home = home.p; c->b.n_hold = hold.n;
+            }
+        }
+        const ClothFell f = cloth_fall(&a.b, &a.r), g = cloth_fall(&b.b, &b.r);
+        const bool same = f.what == g.what && f.steps == g.steps && !memcmp(a.at.p, b.at.p, a.at.n * sizeof(D3));
+        printf("slabs %d: %zu points, ended %u, one thread and eight %s\n", kind, a.at.n, f.what, same ? "the same" : "NOT THE SAME");
         mem_close(&a.mem); mem_close(&b.mem);
         if (!same || f.what != FELL) return 1;
     }
@@ -652,6 +681,7 @@ static int fork_(void) {
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
     if (n > 1 && !strcmp(arg[1], "pulls")) return pulls();
+    if (n > 1 && !strcmp(arg[1], "slabs")) return slabs();
     if (n > 1 && !strcmp(arg[1], "whole")) return hangs();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));

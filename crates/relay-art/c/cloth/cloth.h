@@ -62,7 +62,7 @@ ClothFell cloth_fall(const ClothBody *b, const ClothRules *r);
 // ---- pull.c: threads and bends, eight at a time
 typedef struct ClothPull ClothPull;
 /// `w`: one over each point's mass. `turns` steps of `dt` are one call of cloth_pulled.
-ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double gravity, double dt, size_t turns);
+ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double gravity, double dt, size_t turns, unsigned threads);
 void cloth_pulled(ClothPull *o, D3s x, D3s v, double slow, double fastest);
 
 // ---- apart.c: cloth that cannot go through itself
