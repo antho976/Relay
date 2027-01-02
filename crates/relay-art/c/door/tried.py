@@ -1624,6 +1624,15 @@ told("a skin through lines", np.abs(round_ball(.1 * way_)).max() < .0015 and np.
 plain_ = lambda p: ra.balls(p, (0, 0, 0), .1)      # noqa: E731
 nose_ = ra.through([[(0, -.098, .02), (0, -.11, 0), (0, -.098, -.02)], [(-.02, -.098, 0), (0, -.11, 0), (.02, -.098, 0)]], plain_, step=.005, reach=.02)
 told("a form bent where it is drawn on", abs(nose_(np.array([[0, -.11, 0]]))[0]) < 1e-4 and np.abs(nose_((.1 * way_)[way_[:, 1] > -.6])).max() < 1e-6 and (nose_(q) == np.r_[nose_(q[:7]), nose_(q[7:])]).all(), nose_(np.array([[0, -.11, 0]])))
+# A part of the rough form whose middle lies before the line turns out to in there, and the skin with it: told with the place, and by how much; not where that part is on the line.
+def before_(y):
+    ra._heard.clear()
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        ra.through([[(0, -.1 * np.cos(x), .1 * np.sin(x)) for x in np.linspace(-1.2, 1.2, 15)], [(-.06, -.08, 0), (0, -.1, 0), (.06, -.08, 0)]], lambda p: np.minimum(plain_(p), ra.strokes(p, [[(0, y, -.03), (0, y, .03)]], .012)), step=.005)
+    return said.getvalue()
+says_ = [before_(x) for x in (-.108, -.095)]
+told("a rough form that turns out to in along a line is told", "past the middle" in says_[0] and "along" in says_[0] and "past the" not in says_[1], says_)
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.through({"one": [(-.05, -.0866, 0), (0, -.1, 0), (.05, -.0866, 0)], "two": [(0, -.0866, .05), (0, -.104, 0), (0, -.0866, -.05)], "three": ring[3]}, plain_, step=.01)
 told("lines that miss each other", "'one' and 'two' by 4.0 mm" in said_.getvalue() and "three" not in said_.getvalue(), said_.getvalue())

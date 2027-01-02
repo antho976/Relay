@@ -6362,6 +6362,8 @@ def through(lines, f, step=.004, soft=0, mirror=False, reach=None):
     if not (long > 1e-6).all():
         raise Wrong(f"through: f does not say which way is out at {at[np.argmin(long)].round(4).tolist()}", "a rough form that grows outward there, about how far its skin is")
     n /= long[:, None]
+    if said := _turned_over(at, way, n, of, names, rough, step):
+        _shown({"wrong": [said]})
     smooth = np.r_[.0058 * np.where(of >= 0, soft[of], 0) ** 5 / step ** 2]
     for turn in range(2):
         q = np.concatenate([at, at + n * .25 * step])
@@ -6374,6 +6376,38 @@ def through(lines, f, step=.004, soft=0, mirror=False, reach=None):
             back = (g * n).sum(1) < 0
             n = np.where(back[:, None], n, g)
     return o
+
+
+def _turned_over(at, way, n, of, names, rough, step):
+    """Where out, as the rough form has it, turns to the other side from one place of a line to the next, more than the line itself turns: there the line lies past the middle of a part of that form, and
+    the skin through it is turned inside out. In words, the worst of it, or None."""
+    worst = None
+    for i in np.unique(of[of >= 0]):
+        k = np.flatnonzero(of == i)
+        if len(k) < 4:
+            continue
+        a, b = way[k[:-1]], way[k[1:]]
+        next_ = np.linalg.norm(at[k[1:]] - at[k[:-1]], axis=1) < 2.5 * step
+        # Out at the one place, turned as the line turns to the other: a nose's tip is no fault.
+        c, m = (a * b).sum(1), n[k[:-1]]
+        x = np.cross(a, b)
+        m = m * c[:, None] + np.cross(x, m) + x * ((x * m).sum(1) / np.maximum(1 + c, .1))[:, None]
+        side = np.r_[0, np.cumsum(next_ & ((m * n[k[1:]]).sum(1) < 0))]
+        odd = side % 2 == 1
+        if not odd.any():
+            continue
+        if odd.sum() * 2 > len(k):
+            odd = ~odd
+        j = np.flatnonzero(odd)
+        runs = np.split(j, np.flatnonzero(np.diff(j) > 1) + 1)
+        j = k[max(runs, key=len)]
+        if len(j) >= 2 and (worst is None or len(j) > worst[0]):
+            worst = len(j), names[i], at[j[len(j) // 2]], float(np.abs(rough[j]).max())
+    if not worst:
+        return None
+    many, name, x, off = worst
+    return (f"through: along {many * step * 1e3:.2g} mm of line {name}, round {x.round(4).tolist()}, f says out is the other way than beside it: its own skin is {off * 1e3:.2g} mm off the line there, which lies "
+            f"past the middle of a part of f. The skin turns inside out: a loose lump, a hole. Fix: bring that part of f to the line, or leave it out of f: the lines alone make it")
 
 
 def _apart(p, near):
@@ -8030,7 +8064,7 @@ def lips(f, upper, lower, into=None, **more):
 
 class opening:
     """An opening in a living skin, a field as f is, for surface(), carve(), melt() and further openings: lids, lips, a nostril, an ear's hole, a gill, a wound, a maw.
-    o = ra.opening(f, upper, lower, ..). upper, lower: its two edges, points (k, 3) near the skin or (k, 2), x and z as seen from the front, smooth between them, from one corner to the other; they meet there.
+    o = ra.opening(f, upper, lower, ..). upper, lower: its two edges, points (k, 3) near the skin or (k, 2), x and z as seen from the front, smooth between them, from one corner to the other; they meet there. An upright slit, a gill: either side is the upper.
     thick: how far its walls go in, the thickness of lid or lip; behind them lies into=, a field of yours that is below 0 in the hollow (throat, passage), or nothing: a pocket. The hollow comes no
     nearer to the skin than that but through the opening. ball=((x, y, z), r): it lies round an eyeball: the skin near it is drawn on the ball as far as reach, thick over it, and the ball's room is hollow.
     roll: how round the edge is, metres. over=, under=: how the skin beyond the upper and the lower edge rises, [(metres from the edge, metres high), ..], the first at 0: a full lip, a fold, a bag.

@@ -60,7 +60,7 @@ Parts that turn on a pin or slide: w = ra.works({"stock": a, "lever": b, "claw":
 Joints of your own, {"shoulder_l": p, "elbow_l": p, .. "index_l": [knuckle, joint, joint, tip], "thumb_l": ..}: ra.limbs(joints, mesh=)  says what no human has or bends
   o = ra.grasp(joints, r, on=haft)  fingers, tail or claw closed round your mesh within what joints do, r their flesh; the thumb over the fingers: o.joints, o.up the way each bone's back looks, for nails, o.off
 Faces and edges by name: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
-Lids, lips, nostril, gill, wound, maw: o = ra.lids ra.lips ra.opening(f, upper, lower, thick=.003, into=throat, part=1), a field again; upper, lower: its edges, (k, 3), corner to corner; into: a field, below 0 in the hollow
+Lids, lips, nostril, gill, wound, maw: o = ra.lids ra.lips ra.opening(f, upper, lower, thick=.003, into=throat, part=1), a field again; upper, lower: its edges, (k, 3), corner to corner; upright, a gill: either side; into: a field, below 0 in the hollow
   ball=((x, y, z), r): lids round an eye (the eye itself: eyes); over=, under=[(metres from the edge, high), ..]: full lip, fold, bag; o.along("upper", 30, deep=.004): where teeth, lashes stand; o.near(p)[0]: metres from it: a wet line
   corner=.04 | (.04, thick, folds high): cheek skin from lip to lip at each corner; else an open mouth ends in a slit
   Shape keys on the finished mesh (build it open): m.shapes = {"blink": lids.to(m, 0), "bite": maw.to(m, 0, hinge=(x, y, z)), "gape": maw.to(m, hinge=, turn=20)}; teeth: goes="lower"
