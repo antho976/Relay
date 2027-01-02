@@ -227,9 +227,10 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
 enum { TORN_FOR = 8 };                // thirtieths of a second
 static size_t most_of(size_t a, size_t b) { return a > b ? a : b; }
 /// What is led, a step nearer to its place at time `t`, and out of what it meets on the way. It goes in only as deep as its place lies. Whether all of it is there.
-typedef struct { double gap; bool there; } Led;
+/// `own`: the cloth itself lay in its way the last time it was stopped.
+typedef struct { double gap; bool there, own; } Led;
 LIST(Led, LedList);
-static bool led_on(Fall *f, const ClothBody *b, LedList how, double t, double dt, double fastest) {
+static bool led_on(Fall *f, const ClothBody *b, const Apart *own, LedList how, size_t step, double t, double dt, double fastest) {
     bool all = true;
     const size_t k = f->r->walls;
     const double T = most(f->r->led, dt), a = within(t / T, 0., 1.), c = within((t + dt) / T, 0., 1.), was = 1. - a * a * (3. - 2. * a), is = 1. - c * c * (3. - 2. * c);
@@ -241,6 +242,7 @@ static bool led_on(Fall *f, const ClothBody *b, LedList how, double t, double dt
         if (l->there) continue;
         if (far <= by + 1e-9) { *p = to; l->there = true; continue; }
         all = false;
+        if (own && step) l->own = apart_held(own, b->led[i].p);
         *p = dadd(*p, dmul(d, by / far));
         for (size_t j = 0; j < k; j++) {
             double deep;
@@ -324,7 +326,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
         double in = r->gap, d;
         D3 q, out_;
         for (size_t j = 0; j < k; j++) if (r->look(r->of, j, &b->led[i].to, FAR, &d, &q, &out_)) in = least(in, d);
-        PUSH(&mem, how, ((Led){in * (in > 0. ? 0.98 : 1.02), false}));
+        PUSH(&mem, how, ((Led){.gap = in * (in > 0. ? 0.98 : 1.02)}));
     }
     bool there = !b->n_led;
     int long_ = 0;
@@ -377,7 +379,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
         }
         // ---- lengths and bends
         memcpy(was.p, x.p, n * sizeof(D3));
-        if (!there) there = led_on(&f, b, how, t - r->from, dt, fastest);
+        if (!there) there = led_on(&f, b, own, how, step, t - r->from, dt, fastest);
         cloth_pulled(held, x, v, slow, fastest);
         for (size_t i = 0; i < tethers.n; i++) {
             Tether q = AT(tethers, i);
@@ -486,7 +488,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
     }
     if (long_ && out.what == FELL) out.what = TORN;
     for (size_t i = 0; i < n; i++) given->at[AT(own_, i)] = AT(x, i);
-    for (size_t i = 0; i < b->n_led && !there; i++) { const double d = dlen(dsub(b->led[i].to, AT(x, b->led[i].p))); if (!AT(how, i).there && d > out.away) { out.away = d; out.late = AT(own_, b->led[i].p); } }
+    for (size_t i = 0; i < b->n_led && !there; i++) { const double d = dlen(dsub(b->led[i].to, AT(x, b->led[i].p))); if (!AT(how, i).there && d > out.away) { out.away = d; out.late = AT(own_, b->led[i].p); out.own = AT(how, i).own; } }
     mem_close(&mem);
     return out;
 }

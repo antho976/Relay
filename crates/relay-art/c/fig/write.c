@@ -532,7 +532,7 @@ static Ids told(Mem *m, const Floats *d, size_t each) {
 }
 typedef struct { Ids rows; size_t at; } Fewer;
 LIST(Fewer, Fewers);
-typedef struct { Buf *b; const Clip *c; Floats times; size_t all, ends; Fewers fewer; Doc *samplers, *channels; } Said2;
+typedef struct { Buf *b; const Clip *c; Floats times; size_t all, ends, still; Fewers fewer; Doc *samplers, *channels; } Said2;
 
 static void channel(Said2 *s, size_t node, const char *path, size_t in, size_t out) {
     Buf *b = s->b;
@@ -566,10 +566,10 @@ static size_t few(Said2 *s, Floats *d, size_t each) {
 }
 static bool alike(const float *a, const float *b, size_t n) { for (size_t i = 0; i < n; i++) if (!(fabsf(a[i] - b[i]) < 1e-6f)) return false; return true; }
 /// Whether a channel never changes, which then is said in two keys.
-static bool still(Mem *m, Floats *d, size_t each) {
+static bool still(Mem *m, Floats *d, size_t each, size_t keys) {
     for (size_t i = 0; i < d->n; i += each) if (!alike(SPAN(*d, i, each), SPAN(*d, 0, each), each)) return false;
     Floats two = {0};
-    for (size_t i = 0; i < 2 * each; i++) PUSH(m, two, AT(*d, i % each));
+    for (size_t i = 0; i < keys * each; i++) PUSH(m, two, AT(*d, i % each));
     *d = two;
     return true;
 }
@@ -579,7 +579,7 @@ static void joint_said(Said2 *s, const Joint *rest, size_t j, size_t first) {
     Floats d = {0};
     for (size_t i = 0; i < frames->n; i++) put3(m, &d, y_up(AT(AT(*frames, i), j).t));
     V3 at = y_up(rest->rest.t);
-    bool rests = still(m, &d, 3);
+    bool rests = still(m, &d, 3, s->still);
     // The first bone always has its keys, so a clip keeps its length and is never empty.
     if (!(rests && alike(d.p, at.c, 3) && j > 0)) {
         size_t in = rests ? s->ends : few(s, &d, 3), out = floats(s->b, &d, 3, false, 0);
@@ -593,7 +593,7 @@ static void joint_said(Said2 *s, const Joint *rest, size_t j, size_t first) {
         last = q;
         for (int k = 0; k < 4; k++) PUSH(m, d, q.c[k]);
     }
-    rests = still(m, &d, 4);
+    rests = still(m, &d, 4, s->still);
     Quat q0;
     memcpy(&q0, SPAN(d, 0, 4), sizeof q0);
     if (!(rests && fabsf(quat_dot(r0, q0)) > 1.f - 1e-7f)) {
@@ -616,7 +616,9 @@ static Doc *clip_doc(Buf *b, const Figure *f, const Clip *c, size_t first) {
     s.all = scalar(b, &s.times);
     Floats d = {0};
     PUSH(m, d, 0.f);
-    PUSH(m, d, clip_length(c));
+    // A pose alone is one key: two at one time are no glTF.
+    s.still = c->thin && c->frames.n == 1 ? 1 : 2;
+    if (s.still > 1) PUSH(m, d, clip_length(c));
     s.ends = scalar(b, &d);
     for (size_t j = 0; j < f->joints.n; j++) joint_said(&s, &AT(f->joints, j), j, first);
     if (first && f->morphs.n && c->morphs.n == c->frames.n) {

@@ -54,8 +54,9 @@ ways[:, 1] = np.linspace(0, 1, 9)[:, None] * [20, 10, 40]
 body.clips = {"Wave": {"turn": ways, "move": np.linspace(0, 1, 9)[:, None, None] * np.float32([[.05, 0, .1], [0, .02, 0], [0, 0, 0]]), "fps": 8, "loop": True, "shapes": {"up": np.linspace(0, 1, 9)}}}
 body.looks = {"Skin": {"color": (200, 150, 120), "rough": .6}, "Horn": {"color": (40, 30, 20), "rough": .3}}
 body = body.unwrap(512)
+body.hulls, body.sockets = [ra.solid.box((.9, .3, .8), at=(.1, 0, .25))], {"tip": ((.3, .01, .44), (0, 0, 30))}
 TURNS = {"arm_l": (10, 20, 50), "arm_r": (0, -30, 0)}
-ALL = "bones clips shapes colours stuffs looks uv"
+ALL = "bones clips shapes colours stuffs looks uv hulls sockets"
 
 
 def near(p, m, v):
@@ -92,7 +93,8 @@ def kept(o, how, off):
     if set(o.mats) >= {"Skin", "Horn"}:
         x = ((((o.v[o.f].mean(1) - flat) @ back)[:, 2] > .5) == (np.array(o.mats)[o.mat] == "Horn")).mean()
         has += ["stuffs"] if x > .97 else [f"STUFFS OFF {x:.2f}"]
-    return " ".join(has + (["looks"] if {"Skin", "Horn"} <= set(o.looks) else []) + (["uv"] if o.uv is not None else []))
+    its = (["hulls"] if o.hulls and max(np.abs(np.sort(x.v, 0) - np.sort(how(body.hulls[0].v), 0)).max() for x in o.hulls) < 1e-3 or over and o.hulls else ["HULLS OFF"] if o.hulls else []) + (["sockets"] if o.sockets and max(np.linalg.norm(np.array(x[0]) - how(np.float64([body.sockets["tip"][0]]))[0]) for x in o.sockets.values()) < 1e-3 else ["SOCKETS OFF"] if o.sockets else [])
+    return " ".join(has + (["looks"] if {"Skin", "Horn"} <= set(o.looks) else []) + (["uv"] if o.uv is not None else []) + its)
 
 
 still = lambda v: np.asarray(v, float)                                                        # noqa: E731
@@ -109,18 +111,18 @@ GIVES = {
     "copy": (lambda: body.copy(), ALL, still, "", .001), "fewer": (lambda: body.fewer(tris=3000), ALL, still, "", .004), "fewer keep=": (lambda: bare.fewer(tris=3000, keep=2), less("uv"), still, "", .004),
     "fewer, far too few": (lambda: bare.fewer(tris=60), less("uv"), still, "its shape", .1), "unwrap": (lambda: bare.unwrap(256), ALL, still, "", .001), "normals": (lambda: body.normals(), ALL, still, "", .001),
     "smooth": (lambda: body.smooth(.01), ALL, still, "", .004), "outward": (lambda: body.outward(), ALL, still, "", .001), "dense": (lambda: body.dense(.03), ALL, still, "", .003),
-    "cut": (lambda: bare.cut(saw), less("uv"), still, "", .01), "keep": (lambda: bare.keep(ra.solid.box((.9, .4, .9), at=(0, 0, .6)).copy(c=(90, 80, 70))), less("uv"), still, "", .03),
+    "cut": (lambda: bare.cut(saw), less("uv", "hulls"), still, "", .01), "keep": (lambda: bare.keep(ra.solid.box((.9, .4, .9), at=(0, 0, .6)).copy(c=(90, 80, 70))), less("uv", "hulls"), still, "", .03),
     "move": (lambda: body.move(at=(1, 2, 3), rot=(10, 20, 30)), ALL, "fit", "", .001), "move scale=": (lambda: body.move(scale=3), ALL, lambda v: still(v) * 3, "", .003),
     "mirror": (lambda: body.mirror("x"), ALL, lambda v: still(v) * [-1, 1, 1], "", .001), "mirror y": (lambda: body.mirror("y"), ALL, lambda v: still(v) * [1, -1, 1], "", .001),
-    "painted": (lambda: body.painted({"Skin": ra.tex.like("leather"), "Horn": ra.tex.like("oak")}, 256), less("colours"), still, "", .001), "painted, one stuff": (lambda: body.copy(mat="Skin").painted({"Skin": ra.tex.like("leather")}, 256), "bones clips shapes uv", still, "", .001),
+    "painted": (lambda: body.painted({"Skin": ra.tex.like("leather"), "Horn": ra.tex.like("oak")}, 256), less("colours"), still, "", .001), "painted, one stuff": (lambda: body.copy(mat="Skin").painted({"Skin": ra.tex.like("leather")}, 256), "bones clips shapes uv hulls sockets", still, "", .001),
     "edit": (lambda: body.edit().smooth(1).done(), ALL, still, "", .01), "mend": (lambda: bare.mend(), less("uv"), still, "", .002), "remesh": (lambda: bare.remesh(.012), less("uv"), still, "", .006),
     "retopo": (lambda: bare.retopo(3000), less("uv"), still, "", .008), "rough": (lambda: bare.rough(.002, .05), less("uv"), still, "", .006), "weather": (lambda: bare.weather("stone", fine=.01), less("uv"), still, "", .02),
     "pits": (lambda: bare.pits(fine=.01), less("uv"), still, "", .02), "offset": (lambda: bare.offset(.002), less("uv"), still, "", .006), "soften": (lambda: bare.soften([(0, 0, .5, .03)], by=.1), less("uv"), still, "", .01),
     "far": (lambda: body.far([.5])[0], ALL, still, "", .006), "+": (lambda: body + body.copy(), ALL, still, "", .001), "_only": (lambda: body._only(body.mat >= 0), ALL, still, "", .001),
-    "__getitem__": (lambda: body[body.mat >= 0], ALL, still, "", .001),
+    "__getitem__": (lambda: body[body.mat >= 0], less("hulls"), still, "", .001),
     "outside": (lambda: body.outside(), ALL, still, "", .001), "plate": (lambda: open_.plate(.003), ALL, still, "", .006), "settled": (lambda: open_.settled(floor=-2, gravity=.0001, hold=1.), ALL, still, None, .01),
     "settled thick=": (lambda: open_.settled(floor=-2, gravity=.0001, hold=1., thick=.002), ALL, still, None, .01), "tailored": (lambda: open_.tailored({"side": lambda p: p[:, 2] - .25, "arm": (lambda p: p[:, 0] - .1, lambda p: p[:, 2] - .25)}), ALL, still, None, .002),
-    "drawn in write() and read()": (lambda: (bare.unwrap(256).write("SK_a.glb"), ra.read("SK_a.glb"))[1], less("colours"), still, None, .001), "stand": (lambda: body.stand("up").stand("up"), ALL, still, "", .001),
+    "drawn in write() and read()": (lambda: (bare.unwrap(256).write("SK_a.glb"), ra.read("SK_a.glb"))[1], less("colours", "hulls", "sockets"), still, None, .001), "stand": (lambda: body.stand("up").stand("up"), ALL, still, "", .001),
     "undercoat": (lambda: body.undercoat(body.strands("fur", length=.01, tris=4000)), ALL, still, None, .001), "under": (lambda: body.under(plain.hung(body, "root")), ALL, still, None, .001),
     "hung": (lambda: body.copy(bones=None, joints=None, weights=None, shapes={}, clips={}).hung(body, whole=False), ALL, still, "", .002), "a half and its mirror": (lambda: bare + bare.mirror("y").mirror("y"), less("uv"), still, "", .001),
     # What no bones can go along with is said.

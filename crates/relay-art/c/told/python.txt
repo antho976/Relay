@@ -18,7 +18,7 @@ Sooty glass is one skin: {"glass": picture, 1 clear .. 0 covered, "color": glass
 ra.glowing(f, lo, hi, "Flame", power=12)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it
 ra.lots(f, p, n, ..)  f(p, n, ..) on all threads. First rounds: twice the cell, half the picture
 by={"warts": numbers by point of high's}: yours as pictures too
-Dry cracks (paint, glaze, mud, old hide), one after another, no net: k = m.crackle(.0008 thick, much=.5, grain=way, across=2, pull= weak= rub= f(p), starts=nails, lost=.1)
+Dry cracks (paint, glaze, mud, old hide), one by one, no net: k = m.crackle(.0008 thick, much=.5, grain=way, across=2, pull= weak= rub= f(p), starts=nails, lost=.1)
   c = k(maps["p"], maps["n"]): c.high metres for dented(), c.dark 0..1, far wide, age, plate, lost
 Wear lies where things are: w = m.touched([strap], hand=.012)(maps["p"], maps["n"]): w.touch metres to them, hand 0..1 where fingers rub, else paint and dirt stay; runs, lies: water, source=nails: rust
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 in; crumbs=.005: loose bits to 5 mm go
@@ -82,7 +82,7 @@ Claws, horns, teeth, scales grow in layers from the root: fine uneven lines acro
   by={"root": g.root, "free": g.free, "foot": g.foot} into the bake; layers: ra.noise((root + a little noise, 0, 0), .0006), faint ribs: ra.noise(foot, .001)
   Broken horn, tooth, claw: m.snap(at, way, of="horn", old=0..1) before fewer(); .broken .core: paint. soft=.003 in its look and the skin's (.001 to .004): light through thin parts
 A human face of your own: ra.face({"eye_l": p, "eye_r": p, "mouth_l": .., "ear_l": .., "chin": ..}, bare_head, ball=r)  what no grown human has, in depth above all, seams too, and what to move; a stylised one: drawn=True
-m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
+m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)   m.point_ways() to push points along   ra.read("x.glb")  looks, bones, .hulls, .sockets too
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
 s = ra.sheet(outline | [piece, hole], on, cell=.003, rim=[.002, .004], lines={"crease": line})  a sheet cut to what you draw in u, v of on: your f(uv) -> metres, or a mesh: edges go
   along the outline, rim metres from it, and your lines. s.at: u, v by point. Then relief on s.v, fewer(), plate()
@@ -105,7 +105,7 @@ b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; yours: ra.Me
   b + eye.hung(b): each loose piece goes with the nearest skin; clothes: whole=False; a plate: "spine_04", that bone; strands by themselves
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}})
 Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; color of (h, w, 4) and cut=.5: feather and leaf cards, seen from both sides) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
-ra.ask("rig", path=m, bend=60)  any call, a mesh for its path; ra.picture(path) a picture as an array
+ra.ask("rig", path=m, bend=60)  any call, a mesh for its path; ra.picture(path) as an array
   "match" finds the cameras of photos (topic photo); m.drawn_to("1", "side"): bent to their outlines; m.on_photo("1", maps["p"]): x, y there and how squarely seen (0 hidden) of each pixel
 A MetaHuman or another body of the game, dressed:
 ue_model {asset: "/MetaHumanCharacter/Body/IdentityTemplate/SKM_Body" (or your character's), to: "art/in/body.glb", clips: [a walk, an arm raised, a squat]}

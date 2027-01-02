@@ -16,6 +16,26 @@ static Mesh dressed(Mem *mem, V3s p, Tris tris, V2s uv, Floats wear, const Mesh 
 static Mesh joined_tris(Mem *mem, const Mesh *m, float near, unsigned threads) { Mesh w = mesh_weld(mem, m, near, threads); return mesh_triangulate(mem, &w); }
 static float size_of(Box3 b) { return len(sub(b.hi, b.lo)); }
 
+/// The wall a half was cut off by is on the plane, though a field's comes out up to some tenths of a cell beside it: then it stayed inside, and a slit where it began.
+/// Of a half alone, which has nothing beyond the plane: in the whole of a thing what faces the middle so near to it is its own.
+static void wall_on_plane(Mem *mem, const Mesh *t, V3s p, uint32_t axis, float side) {
+    double long_ = 0.;
+    float past = 0.f;
+    for (size_t c = 0; c < t->corners.n; c++) { const size_t f = c / 3 * 3; long_ += (double)len(sub(AT(p, AT(t->corners, c)), AT(p, AT(t->corners, f + (c + 1) % 3)))) / (double)t->corners.n; }
+    const float beside = .35f * (float)long_;
+    for (size_t i = 0; i < p.n; i++) past = leastf(past, p.p[i].c[axis] * side);
+    if (past < -beside) return;
+    Flags wall = {0};
+    SIZED(mem, wall, p.n);
+    FILL(wall, 0);
+    for (size_t f = 0; f < faces_of(t); f++) {
+        const Tri v = tri_at(t, f);
+        const V3 a = AT(p, v.v[0]), b = AT(p, v.v[1]), c = AT(p, v.v[2]), n = cross(sub(b, a), sub(c, a));
+        if (!(n.c[axis] * side < -.8f * len(n)) || fabsf(a.c[axis]) > beside || fabsf(b.c[axis]) > beside || fabsf(c.c[axis]) > beside) continue;
+        for (int k = 0; k < 3; k++) AT(wall, v.v[k]) = 1;
+    }
+    for (size_t i = 0; i < p.n; i++) if (wall.p[i]) p.p[i].c[axis] = 0.f;
+}
 Why order_halves(Mem *mem, const Mesh *m, uint32_t axis, bool above, unsigned threads, Mesh *out) {
     Mesh t = joined_tris(mem, m, 1e-6f, threads);
     Box3 b;
@@ -29,6 +49,7 @@ Why order_halves(Mem *mem, const Mesh *m, uint32_t axis, bool above, unsigned th
     seen_open(&made, mem, 64);
     if (axis > 2) return "an axis is 0, 1 or 2";
     for (size_t i = 0; i < t.at.n; i++) { V3 q = AT(t.at, i); if (fabsf(q.c[axis]) < near) q.c[axis] = 0.f; PUSH(mem, p, q); }
+    wall_on_plane(mem, &t, p, axis, side);
     for (size_t f = 0; f < faces_of(&t); f++) {
         Tri v = tri_at(&t, f);
         float d[3];

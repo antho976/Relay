@@ -2590,6 +2590,76 @@ told("an end frays where length is", fray_.v[:, 2].min() > .06 and fray_.v[:, 2]
 # A cord has the more sides the thicker it is.
 many_ = [int((np.abs(ra.cords([(0, 0, 0), (.3, 0, 0)], r_, pin=[0, -1]).mesh().v[:, 0]) < .1 * r_).sum()) for r_ in (.002, .006, .02)]
 told("a thick cord has more sides", many_ == [8, 10, 16], many_)
+
+# A half cut by a field, its wall some tenths of a cell beside the plane: one closed skin when it is mirrored, no slit and no wall in it.
+for cell_ in (.02, .01):
+    bar_h = ra.surface(lambda p: np.maximum(ra.strokes(p, [np.array([(0, -.5, .8), (0, .5, .8)])], r=.16), -p[:, 0]), (-.05, -.8, .5), (.3, .8, 1.1), cell_).mirror("x", weld=True)
+    e_ = np.unique(np.sort(np.concatenate([bar_h.f[:, [0, 1]], bar_h.f[:, [1, 2]], bar_h.f[:, [2, 0]]]), 1), axis=0, return_counts=True)[1]
+    x_ = bar_h.v[bar_h.f].astype(float)
+    n_ = np.cross(x_[:, 1] - x_[:, 0], x_[:, 2] - x_[:, 0])
+    wall_ = (np.abs(x_[:, :, 0]) < cell_ / 3).all(1) & (np.abs(n_[:, 0]) > .8 * np.linalg.norm(n_, axis=1))
+    told(f"a half by a field is mirrored to one skin, cells of {cell_}", (e_ == 2).all() and np.linalg.norm(n_[wall_], axis=1).sum() < 1e-3 and bar_h.v[np.abs(bar_h.v[:, 0]) < 1e-4, 2].max() > .959, (int((e_ != 2).sum()),))
+
+# A door that slides through a thin post it touches at the start: in it no deeper than half of the post, and out of it behind it.
+lamp_ = [ra.solid.lathe([(0, 0), (.06, 0), (.06, .02), (.045, .03), (0, .03)], mat="Iron"), ra.solid.lathe([(0, .16), (.045, .16), (.06, .17), (.02, .2), (0, .2)], mat="Iron"), ra.solid.cyl(.003, .14, at=(.045, 0, .095), mat="Iron").around(4)]
+with contextlib.redirect_stderr(io.StringIO()):
+    deep_ = ra.works({"body": lamp_[0] + lamp_[1] + lamp_[2], "door": ra.solid.box((.05, .003, .12), at=(0, -.047, .095), mat="Brass").bevel(.0008)}, pins={"door": ((.025, -.047, .095), (0, 0, 1))}).go({"door": (0, 110)}).hits
+told("what has left a thin post is not in it in the open air", all(h["deep"] <= .003 for h in deep_), [h["deep"] for h in deep_])
+
+# An eye shut by a shape is shut: of the ball that was seen open, no more than a speck in the corner.
+at_ = (.03, -.07, .03)
+ends_ = [(.0175, -.082, .03), (.045, -.074, .03)]
+g_ = ra.lids(lambda p: ra.balls(p, (0, 0, 0), (.075, .085, .1)), [ends_[0], (.022, -.084, .036), (.032, -.082, .037), ends_[1]], [ends_[0], (.022, -.084, .025), (.032, -.082, .024), ends_[1]], ball=(at_, .012))
+face_ = ra.surface(g_, (-.01, -.1, 0), (.07, -.04, .06), .0008)
+face_.shapes = {"blink": g_.to(face_, 0)}
+green_ = ball(30, (.0116,) * 3, at_, mat="Eye")
+green_.looks = {"Eye": {"color": (20, 200, 20)}}
+seen_ = [int((x[..., 1].astype(int) > x[..., 0].astype(int) + 25).sum()) for x in ((m + green_).view("front", near=[.03, -.08, .03, .04], size=500) for m in (face_, face_.shaped(blink=1)))]
+told("lids.to(m, 0) shuts the eye", seen_[0] > 20000 and seen_[1] < .003 * seen_[0], seen_)
+
+# Eyes too far apart are told of with nothing beside them that says how wide the face is, and a ball as large as a human's is not the one to change.
+set_ = lambda apart: {"eye_l": (apart / 2, -.07, .03), "eye_r": (-apart / 2, -.07, .03), "root": (0, -.09, .03), "base": (0, -.1, -.02), "tip": (0, -.12, -.01), "lip": (0, -.1, -.043), "chin": (0, -.09, -.09)}  # noqa: E731
+with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+    wide_, sized_, fine_ = ra.face(set_(.1)), ra.face(set_(.1), ball=.012), ra.face(set_(.063), ball=.012)
+told("eyes 100 mm apart are told of", any("pupil" in x for x in wide_) and not any("pupil" in x for x in fine_), (wide_, fine_))
+told("and the eyes are to move, not the balls to grow", any("nearer together, and the balls" in x for x in sized_) and not any("eyeball's width" in x for x in sized_), sized_)
+
+# What would never end is told at once, before it starts.
+flag_ = ra.Mesh(np.float32([(x, 0, z) for z in np.linspace(1, 2, 20) for x in np.linspace(0, 1, 20)]), np.array([t for i in range(19) for j in range(19) for t in ((i * 20 + j, i * 20 + j + 1, i * 20 + j + 21), (i * 20 + j, i * 20 + j + 21, i * 20 + j + 20))]), mat="Flag")
+ring_ = [(.11 * np.cos(a), .11 * np.sin(a), 0) for a in np.linspace(0, 2 * np.pi, 9)]
+for what_, make_, word_ in (("cloth cut in centimetres", lambda: flag_.settled(pin=np.arange(380, 400), rest=flag_.v[:, [0, 2]] * 100), "centimetres"), ("a cord deep in a body in centimetres", lambda: ra.cords(ring_, .002, on=[ball(40, (10,) * 3)]), "scale=.01"),
+                            ("a cord through a thing's middle", lambda: ra.cords(ring_, .002, on=[ball(40, (.5,) * 3)]), "near its skin")):
+    t_ = time.time()
+    try:
+        make_()
+        said_ = ""
+    except ra.Wrong as e:
+        said_ = str(e)
+    told(what_ + ": refused at once", word_ in said_ and time.time() - t_ < 5, said_[:200])
+
+# What gives no error and is seen in the result is told.
+def said_of(make):
+    with contextlib.redirect_stderr(io.StringIO()) as e, contextlib.redirect_stdout(io.StringIO()):
+        try:
+            make()
+        except Exception as x:
+            return f"{type(x).__name__}: {x}"
+    return e.getvalue()
+
+
+body_ = ball(20, (.3, .2, .9), (0, 0, .9)).rig({"spine": [(0, 0, .5), (0, 0, 1.4)]})
+badge_ = ball(8, (.03,) * 3, (0, -.2, .9), mat="Badge")
+glow_ = lambda p: np.exp(-(np.linalg.norm(p, axis=1) / .1) ** 2)        # noqa: E731
+for what_, make_, word_ in (("a field below 0 everywhere", lambda: ra.surface(lambda p: np.full(len(p), -1.), (-.1,) * 3, (.1,) * 3, .02), "that box itself"), ("a badge 5 m from its body", lambda: badge_.move((0, -5, 0)).hung(body_), "lies"),
+                            ("light cut at the walls", lambda: ra.glowing(glow_, (-.08,) * 3, (.08,) * 3, cards=16, size=256), "a larger lo..hi"), ("light in 0..255", lambda: ra.glowing(lambda p: 255 * glow_(p), (-.3,) * 3, (.3,) * 3, cards=16, size=256), "/ 255"),
+                            ("a joint in centimetres", lambda: body_.rig({"spine": [(0, 0, 50), (0, 0, 140)]}), "outside of the mesh"),
+                            ("bake of a list", lambda: body_.bake([badge_]), "one Mesh")):
+    told(what_ + " is told", word_ in said_of(make_), said_of(make_)[:200])
+for what_, make_ in (("a field", lambda: ra.surface(lambda p: np.linalg.norm(p, axis=1) - .08, (-.1,) * 3, (.1,) * 3, .01)), ("a badge on its body", lambda: badge_.hung(body_)), ("light", lambda: ra.glowing(glow_, (-.3,) * 3, (.3,) * 3, cards=16, size=256))):
+    told(what_ + " as it should be: no word", not said_of(make_), said_of(make_)[:200])
+x_ = np.linspace(0, .01, 50)
+told("noise takes a column and numbers", not said_of(lambda: ra.noise((x_, 0, 0), .0006)) and np.array_equal(ra.noise((x_, 0, 0), .0006), ra.noise(np.c_[x_, 0 * x_, 0 * x_], .0006)))
+
 # Cracks that come one after another, on a flat piece of 2 mm: a new one ends on an older one at a right angle, a piece has one number all over, and what is asked of a few places is as of all.
 def box_(lo, hi):
     lo, hi = np.float64(lo), np.float64(hi)
