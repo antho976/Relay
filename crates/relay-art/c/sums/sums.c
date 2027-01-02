@@ -1076,11 +1076,12 @@ static void round_of(const Bins *b, const double p[3], Round *r) {
         if (!twice) { r->a[r->many] = from; r->b[r->many++] = to; }
     }
 }
-typedef struct { const SumsAt *at; const float *normal; const SumsCracks *of; Bins small, large, sites; double half; float *far, *loose; int32_t *which, *site; Bad bad; } Cracks;
+typedef struct { const SumsAt *at; const float *normal; const SumsCracks *of; Bins small, large, sites; double half, wide; float *far, *loose; int32_t *which, *site, *seen; Bad bad; } Cracks;
 /// The nearest of those round p. Where two are as near, as at the end of one that stops on another, the one that p lies beside and not behind its end.
-static double crack_near(const Cracks *s, const Bins *b, const Round *r, const double p[3], const float *n, int32_t *which, double *loose) {
+static double crack_near(const Cracks *s, const Bins *b, const Round *r, const double p[3], const float *n, int32_t *which, int32_t *seen, double *loose) {
     const double reach = s->of->deep * s->of->deep;
-    double best = INFINITY, sum = 0.;
+    const float *wide = s->of->half;
+    double best = INFINITY, edge = INFINITY, most_ = INFINITY, sum = 0., is = INFINITY;
     for (uint32_t k = 0; k < r->many; k++) for (uint32_t i = r->a[k]; i < r->b[k]; i++) {
         const uint32_t no = b->no[i];
         const float *q = s->of->bit + (size_t)no * 9;
@@ -1090,13 +1091,19 @@ static double crack_near(const Cracks *s, const Bins *b, const Round *r, const d
         const double u = a[0] - l[0] * e, v = a[1] - l[1] * e, w = a[2] - l[2] * e, o = u * u + v * v + w * w, d = o * (e == t ? 1. : 1.002);
         // Along a straight line of them from -deep to deep this comes to 32 / 35 of its deep.
         if (o < reach) { const double k = 1. - o / reach; sum += k * k * k * sqrt(ll) * (double)s->of->much[no]; }
+        // No root is taken of what is farther than the best, were it as wide as any.
+        if (wide && d < most_) {
+            const double to = sqrt(d) - (double)wide[no];
+            if (to < edge) { edge = to; is = d; *seen = (int32_t)no; most_ = (to + s->wide) * (to + s->wide); }
+        }
         if (!(d < best)) continue;
         best = d;
         const double side = (double)q[6] * (l[1] * a[2] - l[2] * a[1]) + (double)q[7] * (l[2] * a[0] - l[0] * a[2]) + (double)q[8] * (l[0] * a[1] - l[1] * a[0]);
         *which = (int32_t)(no * 2 + (side < 0.));
     }
     *loose = sum * (35. / 32.) / s->of->deep;
-    return sqrt(best);
+    if (!wide) { is = best; *seen = *which < 0 ? -1 : *which >> 1; }
+    return sqrt(is);
 }
 static void cracks_lot(void *of, size_t from, size_t to, uint32_t who) {
     Cracks *s = of;
@@ -1109,14 +1116,14 @@ static void cracks_lot(void *of, size_t from, size_t to, uint32_t who) {
         for (size_t i = 0; i < n; i++) {
             const double p[3] = {x[0][i], x[1][i], x[2][i]};
             const float *way = s->normal ? s->normal + (at + i) * 3 : NULL;
-            int32_t which = -1, site = -1;
+            int32_t which = -1, site = -1, seen = -1;
             double loose = 0., less;
             round_of(&s->small, p, &small);
-            double far = crack_near(s, &s->small, &small, p, way, &which, &loose);
-            if (!(far <= s->small.cell - s->half)) { round_of(&s->large, p, &large); which = -1; far = crack_near(s, &s->large, &large, p, way, &which, &less); }
-            if (!(far <= s->large.cell - s->half)) {
+            double far = crack_near(s, &s->small, &small, p, way, &which, &seen, &loose);
+            if (!(far <= s->small.cell - s->half - s->wide)) { round_of(&s->large, p, &large); which = seen = -1; far = crack_near(s, &s->large, &large, p, way, &which, &seen, &less); }
+            if (!(far <= s->large.cell - s->half - s->wide)) {
                 double best = INFINITY;
-                far = s->large.cell - s->half; which = -1;
+                far = s->large.cell - s->half - s->wide; which = seen = -1;
                 round_of(&s->sites, p, &sites);
                 for (uint32_t k = 0; k < sites.many; k++) for (uint32_t j = sites.a[k]; j < sites.b[k]; j++) {
                     const float *q = s->of->site + (size_t)s->sites.no[j] * 3;
@@ -1124,17 +1131,18 @@ static void cracks_lot(void *of, size_t from, size_t to, uint32_t who) {
                     if (d < best) { best = d; site = (int32_t)s->sites.no[j]; }
                 }
             }
-            s->loose[at + i] = (float)loose; s->far[at + i] = (float)far; s->which[at + i] = which; s->site[at + i] = site;
+            s->loose[at + i] = (float)loose; s->far[at + i] = (float)far; s->which[at + i] = which; s->site[at + i] = site; s->seen[at + i] = seen;
         }
     }
 }
-int64_t sums_cracks(const SumsAt *at, const float *normal, const SumsCracks *of, void *room, float *far, int32_t *which, int32_t *site, float *loose) {
-    Cracks s = {.loose = loose, .at = at, .normal = normal, .of = of, .far = far, .which = which, .site = site, .bad = {-1}};
+int64_t sums_cracks(const SumsAt *at, const float *normal, const SumsCracks *of, void *room, float *far, int32_t *which, int32_t *site, float *loose, int32_t *seen) {
+    Cracks s = {.seen = seen, .loose = loose, .at = at, .normal = normal, .of = of, .far = far, .which = which, .site = site, .bad = {-1}};
     uint32_t *r = room;
     for (size_t i = 0; i < of->bits; i++) { const float *q = of->bit + i * 9; const double a = (double)q[3] - (double)q[0], b = (double)q[4] - (double)q[1], c = (double)q[5] - (double)q[2]; s.half = dmost(s.half, sqrt(a * a + b * b + c * c) * .5); }
     s.half *= 1.001;
-    s.small = bins_made(&r, of->bit, of->bits, 9, true, of->deep * 1.1 + s.half);
-    s.large = bins_made(&r, of->bit, of->bits, 9, true, of->deep * 6. + s.half);
+    for (size_t i = 0; of->half && i < of->bits; i++) s.wide = dmost(s.wide, (double)of->half[i]);
+    s.small = bins_made(&r, of->bit, of->bits, 9, true, of->deep * 1.1 + s.half + s.wide);
+    s.large = bins_made(&r, of->bit, of->bits, 9, true, of->deep * 6. + s.half + s.wide);
     s.sites = bins_made(&r, of->site, of->sites, 3, false, of->apart);
     shared(at->n, at->threads, cracks_lot, &s);
     return atomic_load(&s.bad.bad);

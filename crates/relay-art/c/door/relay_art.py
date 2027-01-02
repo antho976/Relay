@@ -1793,7 +1793,7 @@ class Mesh:
         thick: metres of the layer: the plates are some 4 to 8 times as wide. much: 0 the first few cracks .. 1 all it can. shrink: how much smaller it got: paint .03, mud .1, glaze .01: the width of cracks.
         grain: which way what is under it grows, (x, y, z); across: how hard that draws across itself, for 1 along: 2.5 the cracks go with the grain, .4 across it.
         pull: how hard it is drawn, 1 as usual, more where the sun stood, 0 no layer. weak: 0 to 1 where cracks begin. starts: nails, knots, dents they begin at: meshes, or places (k, 3).
-        rough: how crooked. curl: how high rims lift, in thicknesses. lost: share of it that has fallen, first where plates are small and rub= (hands, feet, straps) is high.
+        rough: how crooked. curl: how high rims lift, in thicknesses: mud .8, flaking paint .4, hide .1, glaze 0. lost: share of it that has fallen, first where plates are small and rub= (hands, feet, straps) is high.
         thick pull weak rub: one number, one by point, or f((n, 3)), as grain may be f too. Where the mesh ends or turns sharply the layer ends."""
         return _Crackle(self, thick, much, shrink, grain, across, pull, weak, starts, rough, curl, lost, rub, seed)
 
@@ -4554,7 +4554,7 @@ def _less_held():
 
 
 # ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads
-_SUMS = 7                   # what sums_is() answers when both sides mean the same
+_SUMS = 8                   # what sums_is() answers when both sides mean the same
 
 
 class _At(ctypes.Structure):
@@ -5065,7 +5065,7 @@ class _Touched:
 
 
 class _CracksAt(ctypes.Structure):
-    _fields_ = [("bit", ctypes.c_void_p), ("much", ctypes.c_void_p), ("bits", ctypes.c_size_t), ("site", ctypes.c_void_p), ("sites", ctypes.c_size_t), ("deep", ctypes.c_double), ("apart", ctypes.c_double)]
+    _fields_ = [("bit", ctypes.c_void_p), ("much", ctypes.c_void_p), ("bits", ctypes.c_size_t), ("site", ctypes.c_void_p), ("sites", ctypes.c_size_t), ("deep", ctypes.c_double), ("apart", ctypes.c_double), ("half", ctypes.c_void_p)]
 
 
 class _Cracked:
@@ -5080,7 +5080,7 @@ class _Cracked:
 class _Crackle:
     """Cracks of a layer, as m.crackle() works them out. c(p, n), of places p (.., 3) and the way out of the skin there, maps["p"] and maps["n"] of a bake, gives by place:
     far metres to the nearest crack, wide metres of it, age 1 the first .. 0 the last, line 0 .. 1 how much of the pixel it takes (pixel= metres, by itself from p), plate a number of the piece it lies in,
-    dice 0 .. 1 by plate, lift metres its rim stands up, lost True where the piece has fallen. c.lines: (k, 2, 3) all pieces of cracks, c.area: square metres by plate."""
+    dice 0 .. 1 by plate, lift metres its rim stands up, high metres of all its relief, rim, shoulder and down in the crack: dented(high + yours), dark 0 .. 1 how little light comes down there: its colour by that, not by line, lost True where the piece has fallen. c.lines: (k, 2, 3) all pieces of cracks, c.area: square metres by plate."""
     def __init__(self, m, thick, much, shrink, grain, across, pull, weak, starts, rough, curl, lost, rub, seed):
         for name, x, lo, hi in (("much", much, 0, 1), ("shrink", shrink, 0, 1), ("across", across, .05, 20), ("rough", rough, 0, 4), ("curl", curl, 0, 20), ("lost", lost, 0, 1)):
             if np.ndim(x) or not isinstance(x, (int, float, np.number)) or not lo <= x <= hi:
@@ -5164,6 +5164,8 @@ class _Crackle:
         self._wide = (2.6 * shrink * self._deep * x[:, 10] * (.3 + .7 * self._age)).astype(np.float32)
         self._side, self._of, self._round = of[:, 1:].astype(np.int64), of[:, 0].astype(np.int64), None
         self._side[self._side == 0xffffffff] = -1
+        self._ends = self._widths(meets) if len(x) else np.zeros((0, 2))
+        self._wide = self._ends.mean(1).astype(np.float32)
         on = self._plate >= 0
         self.area = np.maximum(np.bincount(self._plate[on], each[on], self.plates), float(each.min()) / 3)     # one so small that no place lies in it
         self._dice = np.random.default_rng(int(seed) % 2 ** 32 + 5).random(self.plates + 1).astype(np.float32)
@@ -5201,30 +5203,53 @@ class _Crackle:
     def _whole(f):
         return f.astype(np.uint32)
 
+    def _widths(self, meets):
+        """How wide each piece is at its two ends, (k, 2): it goes over from piece to piece, thins out where it comes to an older one and to nothing where it ends by itself. And which piece goes on in the next, and
+        which two begin at one place and go opposite ways."""
+        a, b = self._bit[:, :3].astype(np.float64), self._bit[:, 3:6].astype(np.float64)
+        n, i = len(a), np.arange(len(a))
+        goes = np.append((a[1:] == b[:-1]).all(1) & (self._of[1:] == self._of[:-1]), False)
+        first = np.searchsorted(self._of, self._of)
+        k = i[(i > 0) & (first < i) & ~np.append(False, goes[:-1])]
+        k = k[(a[k] == a[first[k]]).all(1)]
+        self._goes, self._both = i[goes], (k, first[k])
+        w = np.repeat(self._wide[:, None].astype(np.float64), 2, 1)
+        for _ in range(6):
+            k = self._goes
+            w[k, 1] = w[k + 1, 0] = (w[k, 1] + w[k + 1, 0]) / 2
+            k, q = self._both
+            w[k, 0] = w[q, 0] = (w[k, 0] + w[q, 0]) / 2
+            w[:] = w * .5 + w.mean(1, keepdims=True) * .5
+        k = self._goes
+        w[k, 1] = w[k + 1, 0] = (w[k, 1] + w[k + 1, 0]) / 2
+        # Metres still to go to its end.
+        long_ = np.linalg.norm(b - a, axis=1)
+        run = np.append(0, np.cumsum(~goes)[:-1])
+        ends, all_ = np.flatnonzero(~goes), np.cumsum(long_)
+        left = all_[ends][run] - all_
+        left = np.stack([left + long_, left], 1) / np.maximum(self._deep, 1e-30)[:, None]
+        raw = lambda x: np.ascontiguousarray(np.float32(x) + 0.).view("V12").reshape(-1)
+        met = np.isin(raw(self._bit[ends, 3:6]), raw(meets[:, :3])) if len(meets) else np.zeros(len(ends), bool)
+        w *= np.where(met[run][:, None], .5 + .5 * _soft(np.clip(left / 1.4, 0, 1)), _soft(np.clip(left / 2.5, 0, 1)) ** .7)
+        return w * (1 + .5 * noise(np.stack([a, b], 1).astype(np.float32), self.deep * 1.1, 2, seed=self._seed + 41))
+
     def _rounded(self):
-        """Each piece of a crack as four on a round way through its ends, as wide as it goes on: seen near the pieces were straight, and each of one width."""
+        """Each piece of a crack as four on a round way through its ends: seen near the pieces were straight, and each of one width."""
         if self._round is None:
             a, b = self._bit[:, :3].astype(np.float64), self._bit[:, 3:6].astype(np.float64)
-            n, i = len(a), np.arange(len(a))
-            goes = np.append((a[1:] == b[:-1]).all(1) & (self._of[1:] == self._of[:-1]), False)        # the next one goes on from here
-            before, after, w, v = a * 2 - b, b * 2 - a, self._wide.copy(), self._wide.copy()
-            k = i[goes]
+            before, after = a * 2 - b, b * 2 - a
+            k = self._goes
             after[k], before[k + 1] = b[k + 1], a[k]
-            v[k] = w[k + 1] = (self._wide[k] + self._wide[k + 1]) / 2
-            # Both ways of a crack begin at one place.
-            first = np.searchsorted(self._of, self._of)
-            k = i[(i > 0) & (first < i) & ~np.append(False, goes[:-1])]
-            k = k[(a[k] == a[first[k]]).all(1)]
-            before[k], before[first[k]] = b[first[k]], b[k]
-            w[k] = w[first[k]] = (self._wide[k] + self._wide[first[k]]) / 2
+            k, q = self._both
+            before[k], before[q] = b[q], b[k]
             unit = lambda x: x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-300)
             long_ = np.linalg.norm(b - a, axis=1, keepdims=True)
             s, e = unit(b - before) * long_, unit(after - a) * long_
             at = lambda t: (2 * t ** 3 - 3 * t ** 2 + 1) * a + (t ** 3 - 2 * t ** 2 + t) * s + (3 * t ** 2 - 2 * t ** 3) * b + (t ** 3 - t ** 2) * e
             p = np.stack([at(t / 4) for t in range(5)], 1)
             bit = np.concatenate([p[:, :4], p[:, 1:], np.repeat(self._bit[:, None, 6:].astype(np.float64), 4, 1)], 2).reshape(-1, 9).astype(np.float32)
-            t = np.float32([.125, .375, .625, .875])
-            self._round = bit, (w[:, None] * (1 - t) + v[:, None] * t).reshape(-1)
+            t = _f64([.125, .375, .625, .875])
+            self._round = bit, (self._ends[:, :1] * (1 - t) + self._ends[:, 1:] * t).reshape(-1).astype(np.float32)
         return self._round
 
     def __repr__(self):
@@ -5249,24 +5274,32 @@ class _Crackle:
         near = len(self._bit) and self.deep * .4 > 5 * pixel
         bit, wide = self._rounded() if near else (self._bit, self._wide)
         age, side = (np.repeat(x, 4, 0) if near else x for x in (self._age, self._side))
-        bits = _CracksAt(bit.ctypes.data, age.ctypes.data, len(bit), self._site.ctypes.data, len(self._site), self.deep, self._apart)
+        half = wide / 2
+        bits = _CracksAt(bit.ctypes.data, age.ctypes.data, len(bit), self._site.ctypes.data, len(self._site), self.deep, self._apart, half.ctypes.data)
         room = np.empty(_sums()[0].sums_cracks_room(ctypes.c_size_t(len(bit)), ctypes.c_size_t(len(self._site))) // 4 + 1, np.uint32)
-        far, which, site, loose = _summed("crackle", p, [np.float32, np.int32, np.int32, np.float32], lambda of, at, _, *o: of.sums_cracks(at, _c(n), ctypes.byref(bits), _c(room), *o), wide=(3,))
+        far, which, site, loose, seen = _summed("crackle", p, [np.float32, np.int32, np.int32, np.float32, np.int32], lambda of, at, _, *o: of.sums_cracks(at, _c(n), ctypes.byref(bits), _c(room), *o), wide=(3,))
         del room
         on = which >= 0
         if len(bit):
-            i = np.where(on, which >> 1, 0)
-            wide, age, plate = np.where(on, wide[i], 0).astype(np.float32), np.where(on, age[i], 0).astype(np.float32), np.where(on, side[i, which & 1], -1)
+            j, i = np.where(on, which >> 1, 0), np.where(on, seen, 0)
+            thick = np.where(on, (np.repeat(self._deep, 4) if near else self._deep)[i], self.deep).astype(np.float32) / 2.5
+            wide, age, plate = np.where(on, wide[i], 0).astype(np.float32), np.where(on, age[i], 0).astype(np.float32), np.where(on, side[j, which & 1], -1)
         else:
             wide, age, plate = (np.zeros(far.shape, k) for k in (np.float32, np.float32, np.int64))
-            plate[...] = -1
+            plate[...], thick = -1, np.full(far.shape, self.deep / 2.5, np.float32)
         off = ~on & (site >= 0)
         plate[off] = self._plate[site[off]]
+        # Its edges crumble: no crack is a ribbon.
+        by = np.flatnonzero((on & (far < 1.6 * wide + pixel)).reshape(-1))
+        q, w, d = p.reshape(-1, 3)[by], wide.reshape(-1)[by], far.reshape(-1)[by].astype(np.float32)
+        d += w * sum((k * noise(q, size, 2, seed=self._seed + 43 + j) for j, (k, size) in enumerate(((.3, self.deep * .4), (.1, self.deep * .12))) if size > 3 * pixel), np.zeros(len(q), np.float32))
+        far = far.copy()
+        far.reshape(-1)[by] = np.maximum(d, 0)
         line = np.clip(np.minimum(far + pixel / 2, wide / 2) - np.maximum(far - pixel / 2, -wide / 2), 0, None) / pixel
         dice = np.where(plate >= 0, self._dice[plate], .5).astype(np.float32)
         # A rim lifts where it is free, most where cracks meet; a small plate by less, for it has let go of less.
         size = np.sqrt(np.append(self.area, 0))[plate]
-        lift = (self.curl * self.deep / 2.5 * (.4 + 1.2 * dice) * np.minimum(size / self.deep, 1.2) * (loose := loose ** 1.5) / (.8 + .2 * loose)).astype(np.float32)
+        lift = (self.curl * self.deep / 2.5 * (.4 + 1.2 * dice) * np.minimum(size / self.deep, 1.2) * 1.45 * (loose := loose ** 1.5) / (1 + .45 * loose)).astype(np.float32)
         lost = self._gone[plate]
         if len(self._meets[0]):
             x, r = self._meets
@@ -5276,9 +5309,20 @@ class _Crackle:
             way = self._mid[plate] - x[i]
             way /= np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-12)
             lost |= ((q * way).sum(-1) < r[i] * (1 + .3 * noise(p, self.deep * .4, 2, seed=self._seed + 31))) & (np.linalg.norm(q, axis=-1) < 2.5 * r[i]) & on & ((dice * 97 + i * .618) % 1 < .5)
+        # All of its relief. Down in it walls that round over into a floor, as deep as it is wide and no deeper than the layer; one of few pixels is drawn wider and as much shallower, or its walls are a row of beads.
+        # Beside it a worn shoulder, and the rim turned up, most at its very edge.
+        half = np.maximum(wide / 2, 1.5 * pixel)
+        edge = np.maximum(far - wide / 2, 0)
+        down = np.minimum(thick, .8 * wide) * np.minimum(1, wide / (3 * pixel)) * _soft(np.clip(1.35 * (1 - far / half), 0, 1))
+        worn = np.maximum(np.minimum(.4 * wide, .35 * thick), 2 * pixel)
+        lift *= (1 - .3 * np.exp(-edge / np.maximum(.25 * thick, pixel))) + .35 * np.minimum(1, .06 * thick / pixel) * np.exp(-edge / np.maximum(.3 * thick, 2 * pixel))
+        high = np.where(on, lift * np.clip((far - .3 * wide) / np.maximum(.4 * wide, 2 * pixel), 0, 1) - down - .22 * np.minimum(wide, thick) * np.clip(1 - edge / worn, 0, 1) ** 2 * (far > wide / 2), 0).astype(np.float32)
+        dark = (line * (.3 + .7 * _soft(np.clip(1.5 * (1 - far / half), 0, 1)))).astype(np.float32)
         lift[lost] = 0
         line[lost] = 0
-        return _Cracked(far=far, wide=wide, age=age, line=line.astype(np.float32), plate=plate.astype(np.int32), dice=dice, lift=lift, lost=lost)
+        dark[lost] = 0
+        high[lost] = -thick[lost]
+        return _Cracked(far=far, wide=wide, age=age, line=line.astype(np.float32), dark=dark, high=high, plate=plate.astype(np.int32), dice=dice, lift=lift, lost=lost)
 
 
 class _OnMesh:

@@ -2674,7 +2674,7 @@ n_ = np.zeros_like(p_)
 n_[..., 2] = 1
 k_ = flat_.crackle(.002, much=.5, seed=3)
 c_ = k_(p_, n_)
-step_ = (c_.plate[:, 1:] != c_.plate[:, :-1]) & (np.minimum(c_.far[:, 1:], c_.far[:, :-1]) > 3e-4)
+step_ = (c_.plate[:, 1:] != c_.plate[:, :-1]) & (np.minimum(*(c_.far[:, x] - .5 * c_.wide[:, x] for x in (slice(1, None), slice(-1)))) > 2e-4)
 told("a plate ends at a crack and nowhere else", step_.mean() < 2e-5 and k_.plates > 600, f"{step_.mean():.1e} {k_}")
 long_ = np.linalg.norm(k_.lines[:, 1] - k_.lines[:, 0], axis=1)
 apart_ = 2 * .04 / long_.sum() / .002
@@ -2685,6 +2685,9 @@ told("a few places are answered as all are", all(np.array_equal(getattr(few_, x)
 bit_, wide_ = k_._rounded()
 on_ = (bit_[1:, :3] == bit_[:-1, 3:6]).all(1)
 told("seen near a crack goes round and grows thin by little", np.abs(np.diff(wide_))[on_].max() < .2 * wide_.max() and (unit_ := (lambda x: x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12))(bit_[:, 3:6] - bit_[:, :3])) is not None and np.percentile((unit_[1:] * unit_[:-1]).sum(1)[on_], 2) > .97, f"{np.abs(np.diff(wide_))[on_].max() / wide_.max():.2f} {np.percentile((unit_[1:] * unit_[:-1]).sum(1)[on_], 2):.3f}")
+told("down in a crack it is low and dark, its rim stands up", c_.high[c_.far < .2 * c_.wide].max() < 0 < np.median(c_.high[(c_.far > c_.wide) & (c_.far < .002)]) and c_.dark[c_.far > c_.wide + 5e-4].max() == 0, f"{c_.high[c_.far < .2 * c_.wide].max():.1e}")
+end_ = np.append((k_._bit[1:, :3] != k_._bit[:-1, 3:6]).any(1), True)
+told("a crack thins out towards its end", k_._ends[end_, 1].mean() < .6 * k_._ends[:, 0].mean(), f"{k_._ends[end_, 1].mean() / k_._ends[:, 0].mean():.2f}")
 x_ = flat_.crackle(.002, much=.8, lost=.2, rub=lambda p: (p[:, 0] > .1) * 1., seed=3)(p_, n_).lost
 told("what falls is what is rubbed, and as much as is said", abs(x_.mean() - .2) < .04 and x_[:, 400:].mean() > 2 * x_[:, :400].mean(), f"{x_.mean():.2f} {x_[:, :400].mean():.2f} {x_[:, 400:].mean():.2f}")
 g_ = flat_.crackle(.002, much=.3, grain=(0, 1, 0), across=3).lines
