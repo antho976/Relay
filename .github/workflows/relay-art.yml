@@ -182,7 +182,7 @@ jobs:
           mkdir -p target/validator && cd target/validator && npm init -y > /dev/null && npm install --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
           node ../../../../scripts/art/validate-glb.mjs ../glb/unreal ../glb/godot
       - name: Its Python module
-        run: sudo apt-get install -y --no-install-recommends python3-numpy > /dev/null && /usr/bin/python3 c/door/along.py target/by-clang/relay-art && /usr/bin/python3 c/door/tried.py target/by-clang/relay-art
+        run: sudo apt-get install -y --no-install-recommends python3-numpy > /dev/null && /usr/bin/python3 c/door/along.py target/by-clang/relay-art && /usr/bin/python3 c/door/back.py target/by-clang/relay-art && /usr/bin/python3 c/door/tried.py target/by-clang/relay-art
       - name: gcc's program and clang's say the same
         run: c/answers/two.sh target/by-clang/relay-art target/by-gcc/relay-art textures.star validate.star
       # A change that is meant to change files says so in its message, in a line that begins "Other files:"; what differs is told all the same.

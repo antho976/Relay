@@ -309,7 +309,11 @@ def outside(self, on=()):
     self.right()
     a, _ = _one_behind_another([self])
     a["mat"] = np.full(len(self.f), _open(self), np.uint32)
-    return _without(self, _job("shown", [{k: a[k] for k in ("v", "f", "mat")}] + ([{x: y for x, y in _one_behind_another(_several_of(on, "on"))[0].items() if x in "vf"}] if len(on) else []), mats=["closed", "open"])["arrays"]["shown"].reshape(-1).astype(bool))
+    o = _without(self, _job("shown", [{k: a[k] for k in ("v", "f", "mat")}] + ([{x: y for x, y in _one_behind_another(_several_of(on, "on"))[0].items() if x in "vf"}] if len(on) else []), mats=["closed", "open"])["arrays"]["shown"].reshape(-1).astype(bool))
+    o.hulls, o.sockets = list(self.hulls), dict(self.sockets)              # it is the same thing still
+    if "unhulled" not in vars(self):
+        vars(o).pop("unhulled", None)
+    return o
 
 
 Mesh.broken, Mesh.outside = broken, outside
