@@ -488,6 +488,11 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   Each hair has a way of its own along itself in the normal picture, so that it shines from somewhere else than the next one, and the material says its light is wide across the hairs and
   narrow along them (`KHR_materials_anisotropy`, .85, no turn): a band that wanders with the light. Blender reads both; `M_Art_Fur` reads the normal picture alone, as Unreal's anisotropy is for
   default lit materials and these strips are not; relay-art's own pictures have the normals and no anisotropy either.
+  A hair has two lights, a narrow white one off its face and a wider one that was inside it and has its colour; all of it white was a grey film over a brown coat. The file says
+  both: what the plain face throws back has the hair's colour (`KHR_materials_specular`, `_ior`), and a thin coat over it is the white (`KHR_materials_clearcoat`). Read again,
+  neither is the maker's own gloss. For a great coat (below) `M_Art_Fur` has the same by `Inner`, and by `Through` lets light come through a strip in the coat's own colour, so that what lies between
+  strips is dark and warm as it is between real hairs, not green-grey; combed hair on a head got darker by it and has neither. What no viewer shows as it is: strips throw hard shadows on one another, and a .glb cannot say that one
+  throws none. In Blender the gaps of a shag are a tenth as light as the coat, among real hairs near a half; neither paint nor light let through mends it, and both made the whole coat darker.
   `SK_X` by itself has strips at every distance. It needs the plugins Groom (`HairStrands`) and Alembic Groom Importer (`AlembicHairImporter`), both off
   in a new project; without them the import says so and brings the strips. The strands go with the skin at their roots: they do not swing.
 
@@ -1336,8 +1341,11 @@ Chains of bones are the cheaper way for farther figures and were left: a MetaHum
   files as the mesh's far versions, face shapes with them; a clip's `loop`; eyes and fur as they are lit; and sockets as the file has them, which the engine
   leaves turned by -90 degrees and mirrored. Sizes, bones, weights, clips, hulls and cut-out leaves come right either way, within 0.3 mm.
   The far versions change at 1/2, 1/4 and 1/8 of the screen, for a still thing as for a body (the engine puts a still one at 3/4, 0.56 and 0.42). Hair
-  as strips is never Nanite, which makes large leaves of it, so give what wears fur its far versions. Fur that lies close to its body throws a
-  shadow of its own at the first LOD alone: from the second on the body throws it.
+  as strips is never Nanite, which makes large leaves of it, so give what wears fur its far versions.
+  Of a great coat (40,000 triangles of `extras.relay.strips` and more) a third of the strips throws the shadow, each strip whole, at every version: the others get a slot of
+  their own beside the coat's (`Fur_NoShadow`, with the same material) and throw none. The import parts them in a copy the engine reads; the maker's file stays as it is, and
+  the assets name that one. It took 3 ms of 22 away two metres from a beast, and its depth and the fringe of its shadow on the ground stayed. Reimported in the editor by
+  hand, without `ue_model`, all strips throw again.
 - **What it costs in a game**, by a scene of eight furred beasts, nine dressed people and six props of 100,000 to 200,000 triangles (5.9, RTX 4070, 2560x1440, all at Epic): the sun's
   shadow of fur is the largest part of a beast near by. `r.Shadow.Virtual.ResolutionLodBiasDirectional 0` (and `..Moving 0`) in place of Epic's -1.5 took
   2.4 ms of 21 away where a beast stands 2 m off, and nothing from 8 m on; side by side the pictures were the same. That is the project's to set; the import

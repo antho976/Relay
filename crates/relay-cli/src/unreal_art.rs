@@ -110,23 +110,6 @@ impl Glb {
         Some((corners, faces))
     }
 
-    /// Whether hair lies close to what it grows on, so that the body's shadow is nearly its own: 49 of 50 of its strips within a
-    /// twelfth of the whole thing's `size` (cm). A tail of hair alone, or a beard that hangs free, does not.
-    fn close(&self, hair: usize, stand: &[M4], size: f64) -> bool {
-        let some = |all: Vec<[f64; 3]>, most: usize| -> Vec<[f64; 3]> { let step = all.len().div_ceil(most).max(1); all.into_iter().step_by(step).collect() };
-        // All materials of a mesh may share one list of corners: a triangle says which are whose.
-        let middles = |material: usize| self.of(material, stand).map(|(corners, faces)| faces.as_chunks::<3>().0.iter().filter_map(|f| {
-            let [a, b, c] = [corners.get(f[0])?, corners.get(f[1])?, corners.get(f[2])?];
-            Some(std::array::from_fn(|k| (a[k] + b[k] + c[k]) / 3.))
-        }).collect::<Vec<[f64; 3]>>()).unwrap_or_default();
-        let holds = |at: &usize| self.list("materials")[*at]["alphaMode"].as_str().unwrap_or("OPAQUE") == "OPAQUE";
-        let body = some((0..self.list("materials").len()).filter(holds).flat_map(middles).collect(), 20000);
-        let hairs = some(middles(hair), 1000);
-        let far = (size / 100. / 12.).powi(2);
-        let off = hairs.iter().filter(|h| !body.iter().any(|b| (0..3).map(|k| (h[k] - b[k]).powi(2)).sum::<f64>() < far)).count();
-        !hairs.is_empty() && !body.is_empty() && off * 50 <= hairs.len()
-    }
-
     /// How deep what is of one material is to look through, in cm: a ball its width, a pane how thick it is; and how
     /// much of a ball it is, 0 to 1. By how much it holds and how much face it has; None for what holds nothing, as a sheet.
     fn deep(&self, material: usize, stand: &[M4]) -> Option<(f64, f64)> {
@@ -246,6 +229,67 @@ impl Glb {
         let source = std::iter::once(&texture["source"]).chain(texture["extensions"].as_object().into_iter().flat_map(|all| all.values().map(|one| &one["source"]))).find(|source| !source.is_null())?;
         let image = self.at("images", source);
         [&texture["name"], &image["name"]].into_iter().find_map(|name| name.as_str().filter(|name| !name.is_empty())).map(sane)
+    }
+
+    /// The file again, header and all.
+    fn whole(&self) -> Vec<u8> {
+        let mut doc = self.doc.to_string().into_bytes();
+        while !doc.len().is_multiple_of(4) { doc.push(b' '); }
+        let size = |n: usize| (n as u32).to_le_bytes();
+        [b"glTF".as_slice(), &size(2), &size(28 + doc.len() + self.bytes.len()), &size(doc.len()), b"JSON", &doc, &size(self.bytes.len()), b"BIN\0", &self.bytes].concat()
+    }
+
+    /// Parts a coat's strips: one in three stays what it was, the others get a slot of their own, that throws no shadow. Every strip drawn into the
+    /// sun's map is the largest part of what a beast costs, and a third of them, each strip whole, throws the same one. {slot of the others: the coat's own}.
+    /// `first`: what was parted in the first version, for a farther one; itself it says how much there has to be of them.
+    fn part_strips(&mut self, first: Option<&BTreeMap<String, String>>) -> BTreeMap<String, String> {
+        let fur: BTreeMap<u64, String> = self.list("materials").iter().enumerate().filter(|(_, m)| m["extras"]["relay"]["strips"].as_f64() > Some(0.) && m["alphaMode"] == "MASK").filter_map(|(at, m)| Some((at as u64, m["name"].as_str()?.to_string()))).collect();
+        let worn: Vec<(usize, usize, u64)> = self.list("meshes").iter().enumerate().flat_map(|(mesh, of)| of["primitives"].as_array().into_iter().flatten().enumerate().filter_map(move |(at, part)| Some((mesh, at, part["material"].as_u64()?))))
+            .filter(|(_, _, of)| fur.contains_key(of)).collect();
+        let triangles: u64 = worn.iter().map(|(mesh, at, _)| self.at("accessors", &self.doc["meshes"][mesh]["primitives"][at]["indices"])["count"].as_u64().unwrap_or(0) / 3).sum();
+        // A head of hair is cheap, and seen nearer than any coat.
+        if first.is_none() && triangles < 40_000 { return BTreeMap::new(); }
+        let (mut out, mut twins) = (BTreeMap::new(), BTreeMap::new());
+        for (mesh, at, of) in worn {
+            let slot = format!("{}_NoShadow", fur[&of]);
+            if first.is_some_and(|first| !first.contains_key(&sane(&slot))) { continue; }
+            let part = self.doc["meshes"][mesh]["primitives"][at].clone();
+            let order = self.at("accessors", &part["indices"]).clone();
+            let view = self.at("bufferViews", &order["bufferView"]);
+            let wide = match order["componentType"].as_u64() { Some(5123) => 2, Some(5125) => 4, _ => continue };
+            if part.get("mode").is_some_and(|mode| *mode != 4) || !order["sparse"].is_null() || view.is_null() { continue; }
+            let number = |value: &Value| value.as_u64().unwrap_or(0) as usize;
+            let (from, count) = (number(&view["byteOffset"]) + number(&order["byteOffset"]), number(&order["count"]) / 3 * 3);
+            let Some(bytes) = self.bytes.get(from..from + count * wide) else { continue };
+            let corners: Vec<usize> = bytes.chunks_exact(wide).map(|one| one.iter().rev().fold(0, |sum, byte| sum << 8 | *byte as usize)).collect();
+            // What hangs together by its corners is one strip.
+            let mut up: Vec<usize> = (0..=corners.iter().copied().max().unwrap_or(0)).collect();
+            fn top(up: &mut [usize], mut n: usize) -> usize { while up[n] != n { up[n] = up[up[n]]; n = up[n]; } n }
+            for three in corners.as_chunks::<3>().0 { for two in three.windows(2) { let (a, b) = (top(&mut up, two[0]), top(&mut up, two[1])); up[a.max(b)] = a.min(b); } }
+            let (mut throws, mut rest) = (Vec::<u8>::new(), Vec::<u8>::new());
+            for (n, three) in bytes.chunks_exact(3 * wide).enumerate() {
+                let mixed = (top(&mut up, corners[n * 3]) as u32).wrapping_mul(2_654_435_761);
+                if mixed < u32::MAX / 3 { throws.extend(three) } else { rest.extend(three) }
+            }
+            if throws.is_empty() || rest.is_empty() { continue; }
+            let parted = throws.len();
+            throws.extend(rest);
+            self.bytes[from..from + count * wide].copy_from_slice(&throws);
+            let piece = |start: usize, long: usize| { let mut one = order.clone(); (one["byteOffset"], one["count"]) = (json!(number(&order["byteOffset"]) + start), json!(long / wide)); for end in ["min", "max"] { one.as_object_mut().map(|one| one.remove(end)); } one };
+            let twin = *twins.entry(of).or_insert_with(|| {
+                let mut twin = self.doc["materials"][of as usize].clone();
+                twin["name"] = json!(slot);
+                self.doc["materials"].as_array_mut().map_or(0, |all| { all.push(twin); all.len() - 1 })
+            });
+            let mut other = part;
+            if let Some(all) = self.doc["accessors"].as_array_mut() {
+                all.extend([piece(0, parted), piece(parted, count * wide - parted)]);
+                (self.doc["meshes"][mesh]["primitives"][at]["indices"], other["indices"], other["material"]) = (json!(all.len() - 2), json!(all.len() - 1), json!(twin));
+            }
+            if let Some(all) = self.doc["meshes"][mesh]["primitives"].as_array_mut() { all.push(other); }
+            out.insert(sane(&slot), sane(&fur[&of]));
+        }
+        out
     }
 
     /// Everything the shape of the mesh is made of, wherever it lies in the file.
@@ -446,7 +490,8 @@ fn swing(file: &Path) -> Result<Value> {
 fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
     let bytes = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
-    let glb = Glb::read(&bytes).ok_or_else(|| anyhow!("{} is no .glb that can be read", file.display()))?;
+    let mut glb = Glb::read(&bytes).ok_or_else(|| anyhow!("{} is no .glb that can be read", file.display()))?;
+    let unthrown = glb.part_strips(None);
     let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let name = sane(&stem);
     let hex = |hash: md5::Md5| hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
@@ -539,7 +584,6 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
         if let (Some(clear), "Glass") = (clear, one["special"]["kind"].as_str().unwrap_or_default()) { one["pictures"]["clear"] = json!(clear); }
-        if one["special"]["Strips"].as_f64() > Some(0.) && glb.close(at, &stand, (0..3).map(|n| high[n] - low[n]).fold(0., f64::max)) { one["close"] = json!(true); }
         // Marks melt into what they lie on and have one side, whatever a file with only their name says.
         if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"], one["pictures"]) = (json!("BLEND"), json!(false), grown::drawn(&manifest, material["name"].as_str().unwrap_or_default())); }
         if far.is_object() {
@@ -586,6 +630,13 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         materials.push(one);
     }
     eye::paired(&glb, &stand, &mut materials);
+    // A great coat is deep: light comes through its strips in their own colour, a part of its shine has it too, and the strips that throw a shadow throw all of
+    // it. As light as before all the same. Hair combed smooth on a head got darker and redder by it, and keeps its numbers.
+    for one in materials.iter_mut().filter(|one| unthrown.values().any(|own| one["name"] == *own)) {
+        for (name, value) in [("Bright", 0.69), ("Casts", 1.), ("Through", 0.25), ("Inner", 0.1)] { one["special"][name] = json!(value); }
+    }
+    // These wear what the rest of their coat wears.
+    materials.retain(|one| !unthrown.contains_key(one["name"].as_str().unwrap_or_default()));
     let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| { let mut one = json!({"name": picture, "role": as_what, "part": parts.get(picture)}); if let Some(at) = holed.get(picture) { one["holes"] = json!(at) } one }).collect();
 
     let mut shape = md5::Md5::new_with_prefix(glb.shape());
@@ -605,7 +656,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         "size_cm": (0..3).map(|n| round(high[n] - low[n])).collect::<Vec<_>>(), "low_cm": low.map(round),
         "triangles": triangles, "slots": slots, "one": one, "hulls": hulls, "morphs": morphs, "sockets": sockets, "sockets_stand": stands, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
-        "pictures": pictures, "materials": materials, "lods": lods, "hides": Some(file.with_file_name(format!("{stem}_Hides.png"))).filter(|hides| hides.is_file()), "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
+        "pictures": pictures, "materials": materials, "unthrown": unthrown, "lods": lods, "hides": Some(file.with_file_name(format!("{stem}_Hides.png"))).filter(|hides| hides.is_file()), "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
         "strands": if skinned { strands(file)? } else { Value::Null }, "swing": if skinned { swing(file)? } else { Value::Null }, "far": far,
     }))
 }
@@ -820,6 +871,25 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "scenes": scenes, "marks": grown::marks(files), "place": args["place"], "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "on": args["on"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
 }
 
+/// Writes what the engine is to read in place of a file whose strips are parted, into `folder`: the maker's own stays as it is.
+fn parted(plan: &mut Value, folder: &Path) -> Result<()> {
+    for one in plan["models"].as_array_mut().into_iter().flatten() {
+        let unthrown: BTreeMap<String, String> = serde_json::from_value(one["unthrown"].clone()).unwrap_or_default();
+        let (Some(file), false) = (one["file"].as_str().map(PathBuf::from), unthrown.is_empty()) else { continue };
+        std::fs::create_dir_all(folder)?;
+        let write = |from: &Path, first: Option<&BTreeMap<String, String>>| -> Result<PathBuf> {
+            let mut glb = Glb::read(&std::fs::read(from)?).ok_or_else(|| anyhow!("{} is no .glb that can be read", from.display()))?;
+            glb.part_strips(first);
+            let to = folder.join(from.file_name().unwrap_or_default());
+            std::fs::write(&to, glb.whole()).with_context(|| format!("writing {}", to.display()))?;
+            Ok(to)
+        };
+        one["reads"] = json!(write(&file, None)?);
+        one["lods"] = texts(&one["lods"]).iter().map(|lod| write(Path::new(lod), Some(&unthrown)).map(|to| json!(to))).collect::<Result<Vec<_>>>()?.into();
+    }
+    Ok(())
+}
+
 pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
     let asked: Vec<String> = args["art"].as_str().map(|one| vec![one.to_string()]).unwrap_or_else(|| texts(&args["art"]));
     let here = |said: &str| {
@@ -861,9 +931,13 @@ pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
     crate::mcp::plugin_gate("ue_model", None, &kept.iter().map(PathBuf::as_path).collect::<Vec<_>>())?;
 
     let before = crate::unreal_sources::before(&project.root)?;
+    let between = project.root.join("Saved/Relay/Parted");
+    parted(&mut plan, &between)?;
     let start = log_len(project);
     let log = || cap_lines(log_since(project, start, Some("LogInterchange.*(Error|Warning)|LogPython.*Error|Error:")), 40);
-    let mut told = python_json_tx(&script(PY_IMPORT_ART, &plan), LONGEST, false)
+    let told = python_json_tx(&script(PY_IMPORT_ART, &plan), LONGEST, false);
+    std::fs::remove_dir_all(&between).ok();
+    let mut told = told
         .map_err(|error| if error.is::<Refused>() { error } else { anyhow!("{error:#}\n{}", log().join("\n")) })?;
     let wrong = before.after(&project.root, engine_root(project).ok().as_deref());
     if told["not_saved"].is_null() && !wrong.is_empty() { told["import_problems"] = json!(wrong); }

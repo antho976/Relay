@@ -96,6 +96,10 @@ nodes, pins = [], {}
 g["FURS"]["Fur"](g["Graph"](Obj(), "M_Art_Fur", lambda cls, x, y, **have: nodes.append(Node(cls=cls, fed={}, **have)) or nodes[-1], lambda a, pin, b, onto: b.fed.__setitem__(onto, (a, pin))))
 faces = pins["MP_NORMAL"][0]
 check("Way" in faces.fed and faces.fed["Way"][0].parameter_name == "NormalMap" and faces.fed["Way"][0].sampler_type == "SAMPLERTYPE_NORMAL", "a coat's hairs do not face as their picture says: %s" % sorted(faces.fed))
+# What light comes through it, and what of its shine was inside a hair, have the coat's own colour.
+lets, inner = pins["MP_SUBSURFACE_COLOR"][0], pins.get("MP_METALLIC", (Obj(parameter_name=None), ""))[0]
+check("Hue" in getattr(lets, "fed", {}) and lets.fed["Hue"][0] is pins["MP_BASE_COLOR"][0] and lets.fed["Through"][0].parameter_name == "Through" and lets.fed["Warm"][0].parameter_name == "Warm", "what comes through a coat is not of its colour")
+check(inner.parameter_name == "Inner" and inner.default_value == 0, "how much of its light was inside a hair")
 for n, node in enumerate([one for one in nodes if one.cls == "Custom"]):
     inputs = [one.input_name for one in node.inputs]
     check(sorted(inputs) == sorted(node.fed) and all(name in node.code for name in inputs), "%s: every input is fed and read: %s" % (node.description, inputs))

@@ -341,13 +341,26 @@ fn steps(dir: &Path) {
     steps("wider_gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
     step("lamp", "art", "SM_Lamp.glb", &Draw::lamp(), json!({"into": "/Game/Lamp", "nanite": null}));
     let pup = Draw { hulls: 0, ..Draw::pup() };
-    steps("pup", "art", &[("SM_Pup.glb", &pup), ("SM_Pup_LOD1.glb", &pup), ("SM_Pup_LOD2.glb", &pup)], json!({"into": "/Game/Pup", "nanite": null}));
+    let mut parted_pup = Draw { hulls: 0, ..Draw::pup() };
+    parted_pup.slots.push("Fur_NoShadow");
+    parted_pup.stuffs.push(parted_pup.stuffs[1].clone());
+    parted_pup.stuffs[2]["name"] = json!("Fur_NoShadow");
+    steps("pup", "art", &[("SM_Pup.glb", &pup), ("SM_Pup_LOD1.glb", &parted_pup), ("SM_Pup_LOD2.glb", &parted_pup)], json!({"into": "/Game/Pup", "nanite": null}));
     step("pup_alone", "other", "SM_Pup.glb", &pup, json!({"into": "/Game/PupAlone", "nanite": null}));
     for name in ["pup", "pup_alone"] {
         // As many triangles as a coat has, without writing them.
         let at = dir.join(name).join("plan.json");
         let mut plan: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
         plan["models"][0]["triangles"] = json!(60000);
+        // And its strips parted, the copies of the files where a call puts them.
+        if name == "pup" {
+            plan["models"][0]["unthrown"] = json!({"Fur_NoShadow": "Fur"});
+            plan["models"][0]["materials"].as_array_mut().unwrap().retain(|one| one["name"] != "Fur_NoShadow");
+            let read = dir.join("between/SM_Pup.glb");
+            std::fs::create_dir_all(read.parent().unwrap()).unwrap();
+            std::fs::write(&read, parted_pup.glb()).unwrap();
+            plan["models"][0]["reads"] = json!(read);
+        }
         std::fs::write(&at, plan.to_string()).unwrap();
     }
     // Two eyes, whose clear skin mirrors by what lies under it.
@@ -843,34 +856,6 @@ fn the_strips_of_hair_are_a_second_mesh_of_one_asset() {
     assert!(said["one"] == true && said["kind"] == "static", "{said}");
 }
 
-/// Fur near its body may leave the shadow to it from afar; a tail of hair that hangs free throws the only one there is.
-#[test]
-fn only_fur_close_to_its_body_leaves_the_shadow_to_it() {
-    let close = |off: f32| {
-        // A triangle of skin in metres, and one of hair `off` from it.
-        let (skin, hair) = ([0_f32, 0., 0., 0.1, 0., 0., 0., 0.1, 0.], [0_f32, 0., off, 0.1, 0., off, 0., 0.1, off]);
-        let mut bin: Vec<u8> = skin.iter().chain(&hair).flat_map(|x| x.to_le_bytes()).collect();
-        bin.extend([0_u32, 1, 2].iter().flat_map(|n| n.to_le_bytes()));
-        let of = |view: usize, kind: u32, shape: &str| json!({"bufferView": view, "componentType": kind, "count": 3, "type": shape});
-        let doc = json!({
-            "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "SM_Pup", "mesh": 0}], "buffers": [{"byteLength": bin.len()}],
-            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 36}, {"buffer": 0, "byteOffset": 72, "byteLength": 12}],
-            "accessors": [of(0, 5126, "VEC3"), of(1, 5126, "VEC3"), of(2, 5125, "SCALAR")],
-            "materials": Draw::pup().stuffs, "meshes": [{"name": "SM_Pup", "primitives": [{"attributes": {"POSITION": 0}, "indices": 2, "material": 0}, {"attributes": {"POSITION": 1}, "indices": 2, "material": 1}]}],
-        });
-        let mut text = doc.to_string().into_bytes();
-        while !text.len().is_multiple_of(4) { text.push(b' ') }
-        let mut out = b"glTF\x02\0\0\0".to_vec();
-        out.extend(((28 + text.len() + bin.len()) as u32).to_le_bytes());
-        out.extend((text.len() as u32).to_le_bytes()); out.extend(b"JSON"); out.extend(&text);
-        out.extend((bin.len() as u32).to_le_bytes()); out.extend(b"BIN\0"); out.extend(&bin);
-        let glb = Glb::read(&out).unwrap();
-        glb.close(1, &glb.stand(&glb.rest()), 200.)
-    };
-    assert!(close(0.) && close(0.15));
-    assert!(!close(0.2));
-}
-
 /// What stands for others far away: its own materials, and the last LOD of what it stands for.
 #[test]
 fn what_stands_far_away_turns_to_the_eye_and_is_the_last_lod() {
@@ -962,7 +947,9 @@ fn what_a_real_editor_shows_of_a_coat() {
     for made in [&root.join("Content"), &root.join("Config"), &steps_at] { std::fs::create_dir_all(made).unwrap(); }
     // Hair by the strand is bound to skin the graphics card has at hand.
     std::fs::write(root.join("Config/DefaultEngine.ini"), "[/Script/Engine.RendererSettings]\nr.GPUSkin.Support16BitBoneIndex=True\nr.SkinCache.CompileShaders=True\nr.GPUSkin.UnlimitedBoneInfluences=True\n").unwrap();
-    std::fs::write(steps_at.join("plan.json"), plan(&written(&art, &[], false).unwrap(), "/Game/Coat", &json!({})).unwrap().to_string()).unwrap();
+    let mut plan = plan(&written(&art, &[], false).unwrap(), "/Game/Coat", &json!({})).unwrap();
+    parted(&mut plan, &root.join("Parted")).unwrap();
+    std::fs::write(steps_at.join("plan.json"), plan.to_string()).unwrap();
     let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py");
     let mut command = Command::new(crate::unreal_process::editor_binary(&engine));
     command.arg(&uproject).arg(format!("-ExecutePythonScript={}", python.join("tests/real_coat.py").display())).args(["-Unattended", "-NoSplash", "-NoSound", "-stdout"]).args(crate::unreal_process::NO_REPORTS);
@@ -1048,4 +1035,49 @@ fn light_that_stands_in_the_air_is_no_film() {
     dark["emissiveFactor"] = json!([0, 0, 0]);
     cloth["extensions"] = json!({"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.4}});
     assert_eq!((kind(dark), kind(cloth)), (json!("Sheer"), json!("Sheer")));
+}
+
+/// A coat of so many strips, each of four triangles in a list of its own, and a skin under it.
+fn coat(strips: usize) -> Vec<u8> {
+    let corners: Vec<u8> = (0..strips * 6).flat_map(|n| [(n / 6) as f32 * 0.01, (n % 6 / 2) as f32 * 0.02, (n % 2) as f32 * 0.005]).flat_map(f32::to_le_bytes).collect();
+    let order: Vec<u8> = (0..strips as u32).flat_map(|n| [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4].map(|k| n * 6 + k)).flat_map(u32::to_le_bytes).collect();
+    let doc = json!({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "SM_Coat", "mesh": 0}],
+        "meshes": [{"name": "SM_Coat", "primitives": [{"attributes": {"POSITION": 0}, "indices": 2, "material": 0}, {"attributes": {"POSITION": 0}, "indices": 1, "material": 1}]}],
+        "materials": [{"name": "Skin"}, {"name": "Fur", "alphaMode": "MASK", "extras": {"relay": {"strips": 2048}}}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": strips * 6, "type": "VEC3", "min": [0, 0, 0], "max": [strips, 1, 1]}, {"bufferView": 1, "componentType": 5125, "count": strips * 12, "type": "SCALAR"}, {"bufferView": 1, "componentType": 5125, "count": 3, "type": "SCALAR"}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": corners.len()}, {"buffer": 0, "byteOffset": corners.len(), "byteLength": order.len()}], "buffers": [{"byteLength": corners.len() + order.len()}]});
+    Glb { doc, bytes: [corners, order].concat() }.whole()
+}
+
+/// A third of a great coat's strips throws its shadow, each strip whole, and what the maker wrote stays as it was.
+#[test]
+fn a_third_of_a_coats_strips_throws_its_shadow() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, lod, few) = (dir.path().join("SM_Coat.glb"), dir.path().join("SM_Coat_LOD1.glb"), dir.path().join("SM_Few.glb"));
+    for (at, strips) in [(&file, 12_000), (&lod, 900), (&few, 900)] { std::fs::write(at, coat(strips)).unwrap(); }
+    let mut plan = plan(&[file.clone(), lod.clone(), few], "/Game/Coat", &json!({})).unwrap();
+    let of = |plan: &Value, name: &str| plan["models"].as_array().unwrap().iter().find(|one| one["name"] == name).unwrap().clone();
+    let few = of(&plan, "SM_Few");
+    assert_eq!((&few["unthrown"], &few["materials"][1]["special"]["Through"], &few["materials"][1]["special"]["Bright"]), (&json!({}), &Value::Null, &json!(0.73)));
+    let said = of(&plan, "SM_Coat");
+    assert_eq!((&said["unthrown"], &said["slots"], said["materials"].as_array().unwrap().len()), (&json!({"Fur_NoShadow": "Fur"}), &json!(["Skin", "Fur", "Fur_NoShadow"]), 2));
+    assert_eq!(said["triangles"], json!(48_001));
+    // Light comes through a deep coat in its own colour, and a part of its shine has that too.
+    let fur = &said["materials"][1]["special"];
+    assert_eq!((&fur["Through"], &fur["Inner"], &fur["Casts"], &fur["Bright"]), (&json!(0.25), &json!(0.1), &json!(1.), &json!(0.69)));
+    parted(&mut plan, &dir.path().join("between")).unwrap();
+    assert!(of(&plan, "SM_Few")["reads"].is_null());
+    let said = of(&plan, "SM_Coat");
+    assert_eq!(said["file"], json!(file));
+    assert_eq!(std::fs::read(&file).unwrap(), coat(12_000));
+    for (read, strips) in [(&said["reads"], 12_000), (&said["lods"][0], 900)] {
+        let glb = Glb::read(&std::fs::read(read.as_str().unwrap()).unwrap()).unwrap();
+        let worn = |at: usize| glb.of(at, &[[[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]]]).unwrap().1;
+        let (throws, rest) = (worn(1), worn(2));
+        assert_eq!((throws.len() + rest.len(), glb.list("materials")[2]["name"].as_str()), (strips * 12, Some("Fur_NoShadow")));
+        let share = throws.len() as f64 / (strips * 12) as f64;
+        assert!((share - 1. / 3.).abs() < 0.04, "{share}");
+        let own = |faces: &[usize]| faces.iter().map(|n| n / 6).collect::<HashSet<_>>();
+        assert!(own(&throws).is_disjoint(&own(&rest)), "a strip is in both");
+    }
 }
