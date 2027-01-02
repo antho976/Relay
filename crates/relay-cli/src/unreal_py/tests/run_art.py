@@ -872,12 +872,10 @@ for version in (8, 9):
     gate = run("gate")
     check(gate["ok"] and world["/Game/Props/SM_Gate"].lods == 3 and run("wider_gate")["ok"], gate)
     check(world["/Game/Props/SM_Gate"].screens == [1.0, 0.5, 0.25], "a far version is for far off, not for three quarters of the screen")
-    # Fur as strips: no Nanite, which makes leaves of them; a third of them throws the shadow at every LOD, and the others look as they do.
+    # Fur as strips: no Nanite, which makes leaves of them, and a shadow of its own at every LOD.
     pup = run("pup")
     dog = world["/Game/Pup/SM_Pup"]
-    check(pup["ok"] and not dog.nanite_settings.enabled and dog.throws == {(0, 2): False, (1, 2): False, (2, 2): False} and pup["checked"]["SM_Pup"]["fur_shadow"] == "a third of its strips throws it" and "notes" not in pup, pup)
-    check([one.material_interface for one in dog.static_materials][1:] == [world["/Game/Pup/MI_Fur"]] * 2 and "/Game/Pup/MI_Fur_NoShadow" not in world, [str(one.material_interface) for one in dog.static_materials])
-    check("between" not in dog.data.file and dog.data.file.endswith("art/SM_Pup.glb"), dog.data.file)
+    check(pup["ok"] and not dog.nanite_settings.enabled and not hasattr(dog, "throws") and "notes" not in pup, pup)
     alone = run("pup_alone")
     check(alone["ok"] and not world["/Game/PupAlone/SM_Pup"].nanite_settings.enabled and "write(far=" in " ".join(alone["notes"]), alone)
     grip = world["/Game/Props/SM_Gate"].find_socket("Grip")

@@ -276,9 +276,9 @@ def renew(path, label, file):
             stored.set_display_label(name)
         if stored.get_custom_sub_path():
             stored.set_custom_sub_path("")
-    was, moved = str(data.script_get_first_filename()), first_file(asset) != os.path.normpath(file) or file in READS
+    was, moved = str(data.script_get_first_filename()), first_file(asset) != os.path.normpath(file)
     if moved:
-        data.scripted_add_filename(READS.get(file, file), 0, "")
+        data.scripted_add_filename(file, 0, "")
     state.want = want = Want(path.rsplit("/", 1)[0], one={"kind": kind(asset), "label": label, "name": name})
     asked = unreal.ImportAssetParameters()
     asked.set_editor_property("is_automated", True)
@@ -298,26 +298,15 @@ def renew(path, label, file):
         data.scripted_add_filename(was, 0, "")
     without_ours(asset)
     if why is None:
-        made_of(asset, file)
         touch(asset)
     return why
-
-
-READS = {}      # {a file: the copy of it with its strips parted, which the engine reads in its place and which is gone afterwards}
-
-
-def made_of(asset, file):
-    """An asset names the maker's file, whichever one was read."""
-    data = manager.get_asset_import_data(asset) if file in READS else None
-    if data is not None:
-        data.scripted_add_filename(file, 0, "")
 
 
 def bring_new(file, folder, pipeline, names=None, there=None):
     """What the file has and the game has not. Returns the assets made."""
     state.want = want = Want(folder, names=names, there=there)
     task = unreal.AssetImportTask()
-    for key, value in dict(filename=READS.get(file, file), destination_path=folder, automated=True, replace_existing=False, save=False, options=stack([pipeline])).items():
+    for key, value in dict(filename=file, destination_path=folder, automated=True, replace_existing=False, save=False, options=stack([pipeline])).items():
         task.set_editor_property(key, value)
     tools.import_asset_tasks([task])
     if not want.ran or want.error:
@@ -329,7 +318,6 @@ def bring_new(file, folder, pipeline, names=None, there=None):
             say("failed", "%s: the engine did not make it; ue_log filter Interchange says why" % name)
             continue
         without_ours(asset)
-        made_of(asset, file)
         touch(asset)
         made.append(asset)
         say("new", name)
@@ -608,7 +596,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "3", "Glow": "1", "Glass": "4", "Leaf": "3", "Skin": "4", "Coat": "2", "Eye": "1", "Cornea": "1", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "15", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "7", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1", "Ink": "1", "Toon": "1", "Swing": "2"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glow": "1", "Glass": "4", "Leaf": "3", "Skin": "4", "Coat": "2", "Eye": "1", "Cornea": "1", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "16", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "7", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1", "Ink": "1", "Toon": "1", "Swing": "2"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -1358,10 +1346,8 @@ def dress(mesh, facts, folder, had):
     """Each slot its material: what stood on it stays; a new one gets the project's or an instance of ours."""
     given = ARGS.get("materials") or {}
     said = dict((m["name"], m) for m in facts["materials"])
-    wanted, alike = {}, facts.get("unthrown") or {}
+    wanted = {}
     for slot, now in slots(mesh):
-        if slot in alike:
-            continue
         nothing = now is None or now.startswith("/Engine/EngineMaterials/")
         if slot in given:
             wanted[slot] = load(given[slot], "material")
@@ -1385,11 +1371,7 @@ def dress(mesh, facts, folder, had):
                         say("notes", "%s is painted with the pictures beside the model, once a metre; a tile of another size wants that in its Tiling" % made.get_name())
                     if said[slot]["bare"] and not looks(said[slot], folder)[1]:
                         say("notes", "%s has only a name in the file, no picture and no colour: it is plain white. Name the project's own in materials" % slot)
-    now = dict(slots(mesh))
-    for slot, own in alike.items():
-        if slot in now and (own in wanted or now.get(own)):
-            wanted[slot] = wanted.get(own) or load(now[own], "material")
-    if any(now.get(slot) != package(m) for slot, m in wanted.items()):
+    if any(dict(slots(mesh)).get(slot) != package(m) for slot, m in wanted.items()):
         put_on(mesh, wanted)
         touch(mesh)
     clear = [m["name"] for m in facts["materials"] if see_through(m)]
@@ -1481,8 +1463,6 @@ def match_clips(facts, had):
 
 def model(facts, had):
     file, md5, name = facts["file"], facts["md5"], facts["name"]
-    if facts.get("reads"):
-        READS[file] = facts["reads"]
     meshes = [p for p, d in had.items() if class_name(d) in ("StaticMesh", "SkeletalMesh")]
     main = next((p for p in meshes if short(p) == name), meshes[0] if len(meshes) == 1 else None)
     folder = main.rsplit("/", 1)[0] if main else into
@@ -1614,8 +1594,6 @@ def model(facts, had):
     if want_kind == "StaticMesh" and (name in fresh_names or changed):
         sockets_stand(mesh, facts.get("sockets_stand") or {})
     check_mesh(mesh, facts)
-    if name in fresh_names or changed:
-        strips_throw(mesh, facts)
     ragdoll(mesh, facts, name in fresh_names)
     strands(mesh, facts, folder)
     swinging(mesh, facts, folder, name in fresh_names or changed)
@@ -1677,24 +1655,6 @@ def sparser(mesh, files):
     # A still mesh's the engine puts at .75, .56 and .42 of the screen, where a twentieth of the triangles is seen for what it is; a body's at these.
     if isinstance(mesh, unreal.StaticMesh) and not subsystem.set_lod_screen_sizes(mesh, [0.5 ** at for at in range(1 + len(files))]):
         say("notes", "%s: how large on the screen each of its LODs is drawn could not be set; the engine's own guess is early" % short(package(mesh)))
-
-
-def strips_throw(mesh, facts):
-    """The strips of a coat that were given a slot of their own throw no shadow, at any LOD: a third of them throws the coat's."""
-    alike, still = facts.get("unthrown") or {}, isinstance(mesh, unreal.StaticMesh)
-    if not alike:
-        return
-    by = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem if still else unreal.SkeletalMeshEditorSubsystem)
-    names, left = [name for name, _ in slots(mesh)], 0
-    for lod in range(1 + len(facts["lods"])):
-        for section in range(mesh.get_num_sections(lod) if still else by.get_num_sections(mesh, lod)):
-            slot = by.get_lod_material_slot(mesh, lod, section)
-            if 0 <= slot < len(names) and names[slot] in alike:
-                by.enable_section_cast_shadow(mesh, False, lod, section) if still else by.set_section_cast_shadow(mesh, lod, section, False)
-                left += 1
-    if left:
-        touch(mesh)
-        checked[mesh.get_name()]["fur_shadow"] = "a third of its strips throws it"
 
 
 # ---- held against the file

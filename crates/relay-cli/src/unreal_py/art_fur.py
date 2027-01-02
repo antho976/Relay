@@ -45,13 +45,16 @@ return Bright * C * pow(Most, Deeper - 1) * pow(C / Most, Richer) * lerp(1, Orm.
 FUR_CASTS = "return frac(sin(dot(floor(UV * 1024), float2(12.9898, 78.233))) * 43758.5453) < Casts ? Seen : 0;"
 
 # Light goes through a coat from hair to hair and has more of the coat's own colour each time: between strips it is dark and warm. Without it a brown coat was
-# a green-grey one in the shade, next to the same hairs by the strand.
+# a green-grey one in the shade, next to the same hairs by the strand. But a dark hair lets next to none through: as much of its little was a brick red glow
+# between the locks of a dark brown coat. So how much is by how light the hair is, and what goes through is not thrown back.
+FUR_OPEN = "return saturate(pow(max(Hue.r, max(Hue.g, Hue.b)) / 0.2, Dark));"
 FUR_LETS = """float Most = max(max(Hue.r, Hue.g), max(Hue.b, 1e-4));
-return Through * Hue * pow(Hue / Most, Warm);"""
+return Through * Open * Hue * pow(Hue / Most, Warm);"""
+FUR_KEEPS = "return Hue * (1 - 0.22 * Through * Open);"
 
 # What the graph has of its own when nobody says otherwise: (name, value).
 # A brown bear was a red one by its colours as they are: light that goes from hair to hair is in them already.
-A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Dyed", 0.0), ("Uneven", 0.5), ("Bright", 0.85), ("Richer", -0.35), ("Deep", 0.0), ("Casts", 0.5), ("Side", 1024.0), ("Loose", 0.0), ("Deeper", 1.0), ("Through", 0.0), ("Warm", 0.7), ("Inner", 0.0))
+A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Dyed", 0.0), ("Uneven", 0.5), ("Bright", 0.85), ("Richer", -0.35), ("Deep", 0.0), ("Casts", 0.5), ("Side", 1024.0), ("Loose", 0.0), ("Deeper", 1.0), ("Through", 0.0), ("Warm", 0.7), ("Dark", 4.0), ("Inner", 0.0))
 
 
 def grow_fur(g):
@@ -92,10 +95,11 @@ def grow_fur(g):
     g.onto(both, "", P.MP_OPACITY_MASK)
     tint = g.color("Color", (1, 1, 1))
     hue = g.hlsl(FUR_COLOR, 3, "The coat's own colour", Map=(color, "RGB"), Vertex=(vertex, ""), Tint=(tint, ""), Orm=(orm, "RGB"), Bright=own["Bright"], Richer=own["Richer"], Deeper=own["Deeper"], Deep=own["Deep"], Strips=own["Strips"], Dyed=own["Dyed"])
-    g.onto(hue, "", P.MP_BASE_COLOR)
-    g.onto(g.hlsl(FUR_LETS, 3, "What light comes through it", Hue=(hue, ""), Through=own["Through"], Warm=own["Warm"]), "", P.MP_SUBSURFACE_COLOR)
+    open_ = g.hlsl(FUR_OPEN, 1, "How much light goes into a hair so dark", Hue=(hue, ""), Dark=own["Dark"])
+    g.onto(g.hlsl(FUR_KEEPS, 3, "What is thrown back", Hue=(hue, ""), Through=own["Through"], Open=(open_, "")), "", P.MP_BASE_COLOR)
+    g.onto(g.hlsl(FUR_LETS, 3, "What light comes through it", Hue=(hue, ""), Through=own["Through"], Warm=own["Warm"], Open=(open_, "")), "", P.MP_SUBSURFACE_COLOR)
     # A hair has two lights, a white one off its face and one that was inside and has its colour. Metal's is of its own colour: `Inner` is how much of that.
-    g.onto(own["Inner"][0], "", P.MP_METALLIC)
+    g.onto(g.hlsl("return Inner * Open;", 1, "What of its shine was inside", Inner=own["Inner"], Open=(open_, "")), "", P.MP_METALLIC)
     g.onto(g.hlsl(FUR_FACES, 3, "Which way it faces", Orm=(orm, "RGB"), Way=(normal, "RGB"), Strips=own["Strips"], Uneven=own["Uneven"], Loose=own["Loose"], UV=(uv, ""), Side=own["Side"], Face=(new(unreal.MaterialExpressionTwoSidedSign, -900, g.down()), "")), "", P.MP_NORMAL)
     g.onto(g.number("Shine", 0.1), "", P.MP_SPECULAR)
     g.onto(orm, "G", P.MP_ROUGHNESS)
