@@ -128,6 +128,22 @@ static void blur(Dyed *d, const DyedGrid *g, const V3s *lab) {
     SIZED(m, l.all, (g->w / SQUARE) * (g->h / SQUARE));
     share(l.all.n, 64, d->threads, squares, &l);
     double all = 0., sum = 0., soft = 0., sharp = 0.;
+    // What was enlarged is soft all over. One soft line, as of a shade that fades out beside a sharp edge or where hair thins out, is as it was meant: it has what is plain on both its sides.
+    Flags alone_ = {0};
+    SIZED(m, alone_, l.all.n);
+    const size_t wide_ = g->w / SQUARE, high_ = g->h / SQUARE;
+    for (size_t i = 0; i < l.all.n; i++) {
+        size_t n = 0;
+        const size_t x = i % wide_, y = i / wide_;
+        for (size_t k = 0; k < 9; k++) {
+            const size_t a_ = x + k % 3, b_ = y + k / 3;          // one further on than it is, for none is below 0
+            if (k == 4 || !a_ || !b_ || a_ > wide_ || b_ > high_) continue;
+            const Patch_ *b = &AT(l.all, (b_ - 1) * wide_ + a_ - 1);
+            n += b->own != PROBE_NONE && b->pixels == 8;
+        }
+        alone_.p[i] = l.all.p[i].pixels == 8 && n < 5;
+    }
+    for (size_t i = 0; i < l.all.n; i++) if (alone_.p[i]) l.all.p[i].own = PROBE_NONE;
     for (size_t i = 0; i < l.all.n; i++) if (l.all.p[i].own != PROBE_NONE && l.all.p[i].metres > 0.f) { PUSH(m, is, l.all.p[i]); all += (double)l.all.p[i].area; if (l.all.p[i].pixels < 8) sharp += (double)l.all.p[i].area; }
     if (is.n < 24) return;
     qsort(is.p, is.n, sizeof *is.p, by_metres);

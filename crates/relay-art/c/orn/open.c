@@ -118,20 +118,20 @@ static Mesh wires(Mem *mem, const Strokes *strokes, float t, float half, size_t 
                 for (size_t j = 0; j < w.sides; j++) point(&w, v3(c.c[0], c.c[1], 0.f), 0.f, ((float)j + 0.5f) * round, strip);
                 past = d.r * 0.6f;
                 was = ring(&w, d, side, over, round, past, strip);
-                for (uint32_t j = 0; j < w.sides; j++) PUSH(&own, w.tris, (Tri){{tip + j, was + j, was + j + 1}});
+                for (uint32_t j = 0; j < w.sides; j++) PUSH(&own, w.tris, (Tri){{tip + j, was + j + 1, was + j}});
                 continue;
             }
             uint32_t next = ring(&w, d, side, over, round, past, strip);
             for (uint32_t j = 0; j < w.sides; j++) {
-                PUSH(&own, w.tris, (Tri){{was + j, next + j, next + j + 1}});
-                PUSH(&own, w.tris, (Tri){{was + j, next + j + 1, was + j + 1}});
+                PUSH(&own, w.tris, (Tri){{was + j, next + j + 1, next + j}});
+                PUSH(&own, w.tris, (Tri){{was + j, was + j + 1, next + j + 1}});
             }
             was = next;
             if (k == n - 1) {
                 V2 c = add2(d.p, mul2(way, d.r * 0.6f));
                 for (uint32_t j = 0; j < w.sides; j++) {
                     uint32_t tip = point(&w, v3(c.c[0], c.c[1], 0.f), past + d.r * 0.6f, ((float)j + 0.5f) * round, strip);
-                    PUSH(&own, w.tris, (Tri){{next + j, tip, next + j + 1}});
+                    PUSH(&own, w.tris, (Tri){{next + j, next + j + 1, tip}});
                 }
             } else if (past > long_) {
                 // A long one is laid out in several strips.

@@ -7,6 +7,7 @@
 //   test poles <i>    an awning on poles it was laid through, tied at single points within them; one hung by its edge from a rope; a blanket over boughs: no edge goes through, the ties hold;
 //                     and one cut too short between two ties: it says which two, how far apart and how long it was cut
 //   test hauled       a sheet over a yard, a corner of it hauled to a place, ties closed round it, gravity aside, and laid through the yard: it comes out so and only what is wrong is told
+//   test corners <i>  a flat sheet, its quads cut the one way (0) or the other (1), each corner and points of its rim hauled up: each comes to its place and nothing is told
 //   test refused      each thing that cannot be done is told in the words that say what to do
 //   test taut         a line round a ball is as long as it has to be, and rays meet the ball where it is
 //   test spoilt <n>   n files and asks with some of their bytes others: each is answered or refused
@@ -44,6 +45,8 @@
 // run: hauled 3
 // run: hauled 4
 // run: hauled 5
+// run: corners 0
+// run: corners 1
 // run: refused
 // run: taut
 // run: spoilt 75
@@ -76,6 +79,7 @@
 // threads: poles 1
 // threads: poles 2
 // threads: poles 3
+// threads: corners 2
 // threads: hauled 0
 // threads: hauled 1
 // threads: hauled 2
@@ -712,6 +716,46 @@ static int hauled(int only) {
     printf("hauled %d: %d bad\n", only, bad);
     return bad || only < 0 || only > 5;
 }
+/// A flat sheet held along its top, its quads cut the one way or the other, and one point of its rim at a time hauled up to where there is cloth enough to come.
+static int corners(int only) {
+    enum { N = 31 };
+    int bad = 0, all = 0;
+    for (int at = 0; at < 6; at++) for (int way = 0; way < 2; way++) {
+        static const uint32_t POINT[] = {0, N - 1, 3, N / 2, N * 6, N * 7 - 1};
+        static const V3 TO[] = {{{0.5f, -0.3f, 1.2f}}, {{0.5f, 0.f, 1.2f}}};
+        Mem own;
+        mem_open(&own);
+        Mem *m = &own;
+        Shelf1 with = {.files = {0}};
+        mem_open(&with.m);
+        Rag r = {0};
+        for (uint32_t i = 0; i < N * N; i++) PUSH(m, r.at, v3((float)(i % N) / (N - 1) * 2.f - 1.f, 0.f, 0.4f + (float)(i / N) / (N - 1) * 1.54f));
+        for (uint32_t i = 0; i < N * N; i++) {
+            if (i % N == N - 1 || i / N == N - 1) continue;
+            const Tri q[2][2] = {{{{i, i + 1, i + N + 1}}, {{i, i + N + 1, i + N}}}, {{{i, i + 1, i + N}}, {{i + 1, i + N + 1, i + N}}}};
+            for (int k = 0; k < 2; k++) PUSH(m, r.tris, q[only & 1][k]);
+        }
+        for (uint32_t i = 0; i < N; i++) PUSH(m, r.pin, N * (N - 1) + i);
+        const uint32_t p = POINT[at];
+        V3 to = TO[way];
+        to.c[0] *= AT(r.at, p).c[0] < -0.01f ? -1.f : AT(r.at, p).c[0] > 0.01f ? 1.f : 0.f;
+        PUSH(m, r.haul, p);
+        PUSH(m, r.haul_to, to);
+        keep(&with, "x.npz", &r);
+        const Json ask = read_ask(m, "{\"path\": \"x.npz\"}");
+        DrapeAnswer a = {0};
+        DrapeFile f;
+        const char *why = drape_asked(m, &ask, &(DrapeAsker){reads, NULL, &with, only & 2 ? 7u : 1u}, &a);
+        if (!why) why = drape_read(m, a.file.p, a.file.n, false, 1., &f);
+        const double off = why ? MOST : dlen(dsub(AT(f.at, p), wide(to)));
+        all++;
+        if (why || off > 1e-5 || a.wrong.n) { bad++; printf("point %u to %.1f %.1f %.1f: %.0f mm off: %s\n", p, (double)to.c[0], (double)to.c[1], (double)to.c[2], off * 1e3, why ? why : a.wrong.n ? AT(a.wrong, 0).what : ""); }
+        mem_close(&with.m);
+        mem_close(&own);
+    }
+    printf("corners %d: %d, %d bad\n", only, all, bad);
+    return bad != 0;
+}
 static int refused(Shelf1 *s) {
     static const char *const ALL[][3] = {
         {"s", "{\"on\": \"ball.npz\"}", "path is the cloth"}, {"s", "{\"path\": \"no.npz\", \"floor\": 0}", "no such file"}, {"s", "{\"path\": \"rag.npz\"}", "nothing holds"},
@@ -834,7 +878,7 @@ int main(int n, char **of) {
     const int only = n > 2 ? atoi(of[2]) : 0;
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "corners") ? corners(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
     mem_close(&s.m);
     return bad;
 }
