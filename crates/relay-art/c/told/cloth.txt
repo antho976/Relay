@@ -8,13 +8,13 @@ s = cloth.wear("shirt", on=f, pockets="chest"); f.add(s, "Linen"); f.add(s.butto
 f.done()
 ```
 cloth.rect(w, h, lay=None)  lay: lambda u, v: (x, y, z) where the place u m along, v up starts; else flat above it
-cloth.sheet(outer, holes, lay=None)  any 2D outline (a torn sail). lay narrower than it is cut: folds
+cloth.sheet(outer, holes, lay=None)  any 2D outline. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)  along x, hung from the origin down h   cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)
 cloth.wear(kind, on=f)  shirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth robe
     bodice breeches gown "officer's coat" ..
-  sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)  open= gap of an open front, m  skirt: wider by this a metre down
+  sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)  open= gap of an open front, m  skirt: wider by it a metre down
   fit="regular"|tight slim loose baggy  ease (room, m)  wide= long= (slack, 1.1 = 10%)  folds=1: 0 pressed, 2 rumpled  torn=.5: rags
-  collar cuffs pockets fly by themselves, plain=True: none. hood="up"|"down"  c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)  of a garment c, each added beside it
+  collar cuffs pockets fly by themselves, plain=True: none. hood="up"|"down"  c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)  of a garment c, beside it
 cloth.cape(h=1.25, on=f, flare=4)  a cloak; flare 0 to 6
 cloth.tabard(h, on=f, w=.32, top="waist"|"chest"), back=True: the back one  cloth.veil(h, on=f)
 cloth.scarf(h=.42, on=f, w=, folds=5)  round="spine_02", h=.2: a sash
@@ -22,11 +22,11 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
 f.flag(mat, at, size)  waves
 Pleats, ruffles, straps, ribbons, studs: art_spec("sewing")
 All take: fabric=cotton linen wool silk satin denim twill knit jersey velvet felt tweed gauze chiffon taffeta canvas burlap suede leather vinyl latex neoprene mail (rings),
-  stiff=1 heavy=1 stretch=1 (times that; starched: stiff=6), t (thickness), wet=0..1 (falls so; its look is the material's),
+  stiff=1 heavy=1 stretch=1 (times that), t (thickness), wet=0..1 (falls so; its look is the material's),
   on=[solids, figures] floor=0  what it falls on  at= rot=  where it starts; else over the middle of `on`
   pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]  slack=.1  wind=(x, y, z) m/s
-  rumple=0..3 seed  step  the grid, m: smaller is slower  tris=N  thinned (garments: 14000; 0 keeps all)
-Shoes first, then from the skin out, each over those before it. Shirt, then trousers: tucked in. Skin under them goes (hide=False: stays).
+  rumple=0..3 seed  step  the grid, m  tris=N  thinned (garments: 14000; 0 keeps all)
+Shoes first, then from the skin out. Shirt, then trousers: tucked in. Skin under them goes (hide=False: stays).
 f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on its own bones. swing=0..2. By itself: skirt dress coat cape tabard veil.
 "poke", it comes through: more ease= on the outer one; "torn": looser fit=, more tris=
 More: art_spec("cloth more"): parts of a garment, own pieces, cords, edges, flags, kneeling

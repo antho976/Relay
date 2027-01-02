@@ -13,6 +13,7 @@ DrapeSet drape_usual(void) {
 static double drawn_back(double h) { return 3e4 * h * h * h * h / (1. - least(h, FIXED)); }
 #define PATCH_BACK 2500.
 #define PATCH_WIDE 0.10               // metres, of cotton
+#define TUBE_HOLD 0.2
 #define UNEVEN 0.001                  // metres
 #define FOLD_STEP 0.003               // how far apart its points are to have a fold's crest
 #define WORN 0.6                      // cloth that was worn bends easier than new
@@ -602,11 +603,13 @@ static ClothSewn body_of(Mem *m, const DrapeCloth *c, Level *l, const DrapeSet *
             // Along a seam between two pieces each has its own length.
             const double own = sewn && AT(pieces, t) != NOT_ONE ? drape_cut_in(sewn, AT(pieces, t), AT(few->from, a), AT(few->from, b)) : 0.;
             const double long_ = most(own > 0. ? own : sewn ? drape_cut_far(sewn, AT(few->from, a), AT(few->from, b), a, b) : dlen(d), 1e-7), x = 1. + (along.n ? (AT(along, a) + AT(along, b)) / 2. : 0.), y = across.n ? 1. + (AT(across, a) + AT(across, b)) / 2. : x;
-            double share_ = 1.;
+            double share_ = 1., straight = 0.;
             if (across.n && c->way.n) { const D3 w = dunit(dadd(AT(c->way, AT(few->from, a)), AT(c->way, AT(few->from, b)))); share_ = least(ddot(d, w) * ddot(d, w) / (sewn ? most(ddot(d, d), 1e-14) : long_ * long_), 1.); }
+            // Of a tube that was cut straight the way along is not what it is where it lies, bent.
+            if (c->along.n) straight = fabs(AT(c->along, AT(few->from, b)) - AT(c->along, AT(few->from, a))) / long_;
             // What is held fast has no room for more cloth than it is: that would only ripple there.
-            const double room = still.n ? 1. - (AT(still, a) + AT(still, b)) / 2. : 1.;
-            s.l[k] = long_ * (1. + (sqrt(x * x * share_ + y * y * (1. - share_)) - 1.) * room);
+            const double room = (still.n ? 1. - (AT(still, a) + AT(still, b)) / 2. : 1.) * (c->along.n ? 2. : 1.);
+            s.l[k] = long_ * (1. + (sqrt(x * x * (c->along.n ? straight * straight : share_) + y * y * (1. - share_)) - 1.) * least(room, 1.));
         }
         PUSH(m, p.sides, s);
     }
@@ -1127,6 +1130,11 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
     Joined j = joined(m, given, wide_);
     DrapeCloth *c = &j.c;
     if (!c->tris.n) { why = "each triangle of the cloth has two corners in one place"; goto done; }
+    // A tube, a sleeve, was cut straight. Nothing but what it rubs on keeps its cloth from running down in one bag, so it is held a little where it lies.
+    if (c->slack[1].n && !c->way.n) {
+        if (c->rest.n || c->cuts.n || !drape_tube(m, c)) { why = "slack has two numbers, along it and round it, and this cloth is not one tube that is open at two ends, without rest=: one sleeve at a time, or say which way is along it, an array way (n, 3)"; goto done; }
+        if (!c->hold.n) { SIZED(m, c->hold, c->at.n); FILL(c->hold, TUBE_HOLD); }
+    }
     bool filled = false, pressed = false;
     for (size_t i = 0; i < c->packed.n; i++) filled |= AT(c->packed, i) >= 0.;
     for (size_t i = 0; i < c->press.n; i++) pressed |= AT(c->press, i) != 0.;
@@ -1147,7 +1155,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
         // Its lists grow and so move: what was asked keeps its own.
         Reals *const BY[] = {&asked.slack[0], &asked.slack[1], &asked.stiff, &asked.weight, &asked.press, &asked.packed, &asked.hold, &asked.crease};
         for (size_t i = 0; i < sizeof BY / sizeof *BY; i++) *BY[i] = COPY_OF(m, *BY[i]);
-        asked.at = COPY_OF(m, c->at); asked.rest = COPY_OF(m, c->rest); asked.way = COPY_OF(m, c->way);
+        asked.at = COPY_OF(m, c->at); asked.rest = COPY_OF(m, c->rest); asked.way = COPY_OF(m, c->way); asked.along = COPY_OF(m, c->along);
         asked.tris = COPY_OF(m, c->tris); asked.seams = COPY_OF(m, c->seams); asked.pin = COPY_OF(m, c->pin);
         const double area = measured(c);
         fold = most(most(FOLD_STEP * fold_size(c, set), sided(m, c, &even) * 0.7), sqrt(1.15 * area / (double)set->points));
