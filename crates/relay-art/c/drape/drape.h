@@ -26,7 +26,8 @@ typedef struct {
     D3s rest;               // as it was cut: its lengths are taken from here; none: from `at`
     D3s cuts;               // the same by corner, three a triangle, in place of `rest`: a seam that is shut has both its sides
     D3s way;                // along the cloth, for a slack of two numbers
-    Reals slack[2];         // more cloth than there is there, a share: 0.05 a twentieth, below 0 less; the second across `way`
+    Reals slack[2];         // more cloth than there is there, a share: 0.05 a twentieth, below 0 less; the second across `way`; two and no `way`: a tube's, along it and round it
+    Reals along;            // how far along a tube each point was cut, metres: drape_tube's own, nobody gives it
     Reals stiff, weight;    // times the fabric's
     Reals press;            // from within, N a square metre
     Reals packed;           // filled with its own form, that far under it, metres; below 0: with nothing there
@@ -99,6 +100,10 @@ D3s drape_ways(Mem *m, D3s at, Tris tris);             // the way out at each po
 /// to one side there, and how much cloth one takes.
 typedef struct { D3s at, out; double wide; } DrapeFolds;
 Why drape_folded(Mem *m, const DrapeCloth *c, double folds, double side, DrapeFolds *out);
+
+// ---- tube.c
+/// Finds `way` and `along` of a cloth that goes round and is open at two ends, and lifts slack[0] to what its longest side needs. False: it is no such cloth.
+bool drape_tube(Mem *m, DrapeCloth *c);
 
 // ---- cut.c
 double drape_cut_side(const DrapeCloth *c, size_t tri, int side);      // how long that side was cut, from corner `side` to the next

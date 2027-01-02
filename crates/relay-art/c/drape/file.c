@@ -491,6 +491,7 @@ static Why by_point(Mem *m, const ImportArrays *l, const char *name, size_t n, R
     const ImportArray *a = array_named(l, name);
     if (!a || to->n) return NULL;
     const size_t each = a->each * a->deep;
+    if (across && each == 1 && a->rows == 2 && n != 2) { for (size_t i = 0; i < n; i++) { PUSH(m, *to, import_at(a, 0, 0, 0)); PUSH(m, *across, import_at(a, 1, 0, 0)); } return NULL; }      // (along, round) for all of it
     if (!((a->rows == n || a->rows == 1) && (each == 1 || (across && each == 2)))) return drape_why(m, "its array %s is (%zu, %zu): one number, or one for each of the %zu points%s", name, a->rows, each, n, across ? ", or two: along way and across it" : "");
     for (size_t i = 0; i < n; i++) for (size_t k = 0; k < each; k++) { const double x = import_at(a, a->rows == 1 ? 0 : i, a->deep > 1 ? k : 0, a->deep > 1 ? 0 : k); if (k) PUSH(m, *across, x); else PUSH(m, *to, x); }
     return NULL;
@@ -573,7 +574,6 @@ Why drape_arrays(Mem *m, const DrapeFile *f, const void *npz, size_t size, Drape
         const DrapeFile as = {.y_up = f->npz && f->y_up, .scale = f->scale};
         for (size_t i = 0; i < a->rows; i++) PUSH(m, to->bands, ((DrapeBand){placed(&as, row3(a, i)), placed(&(DrapeFile){.y_up = as.y_up, .scale = 1.}, d3(import_at(a, i, 0, 3), import_at(a, i, 0, 4), import_at(a, i, 0, 5))), import_at(a, i, 0, 6) * f->scale, import_at(a, i, 0, 7) * f->scale, import_at(a, i, 0, 8) * f->scale}));
     }
-    if (to->slack[1].n && !to->way.n) return "slack has two numbers a point and there is no array way (n, 3): the direction along the cloth that the first is for";
     return NULL;
 }
 Why drape_body(Mem *m, const void *file, size_t n, const char *name, bool y_up, double scale, Mesh *out) {

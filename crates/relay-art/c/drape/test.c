@@ -2,6 +2,7 @@
 //   Where it says <i>, the one of them that is asked for: all in one took up to twenty minutes under the checkers.
 //   test falls        open, closed, sewn, corded, pinned, finer and thick: what comes back is what went in but for where it lies, the same on one thread and on seven
 //   test held <i>     more cloth than there is room for, softly held where it lies: it folds, keeps its form, and has the same folds of few points as of many
+//   test sleeve <i>   a sleeve over a bent arm, longer than that and wider: folded inside the bend, near its arm everywhere, and nothing is wrong
 //   test gathers <i>  a tube, a ruffle and a skirt cut wider than what they are pinned to: they settle in folds and nothing is wrong; what cannot be is told by its cause
 //   test layers <i>   a cloak with its hood laid back, three layers of cloth, a thin one and a thick one, and one laid through itself: no edge of what comes back goes through it, counted here
 //   test poles <i>    an awning on poles it was laid through, tied at single points within them; one hung by its edge from a rope; a blanket over boughs: no edge goes through, the ties hold;
@@ -16,6 +17,10 @@
 // run: held 1
 // run: held 2
 // run: held 3
+// run: sleeve 0
+// run: sleeve 1
+// run: sleeve 2
+// run: sleeve 3
 // run: gathers 0
 // run: gathers 1
 // run: gathers 2
@@ -56,6 +61,7 @@
 // threads: held 1
 // threads: held 2
 // threads: held 3
+// threads: sleeve 1
 // threads: gathers 0
 // threads: gathers 1
 // threads: gathers 2
@@ -104,7 +110,7 @@ static const char *reads(void *of, Mem *m, const char *path, Bytes *out) {
 }
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 
-typedef struct { V3s at; Tris tris; V2s uvs; Floats press, slack, hold, crease, ties; V3s haul_to; Ids haul, pin, cords; Edges seams; V2s rest; bool corners; } Rag;
+typedef struct { V3s at; Tris tris; V2s uvs; Floats press, slack, hold, crease, ties; V3s haul_to; Ids haul, pin, cords; Edges seams; V2s rest; bool corners; float pair[2]; } Rag;
 static Rag sheet(Mem *m, uint32_t n, float wide_, float high) {
     Rag r = {0};
     for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j < n; j++) {
@@ -139,6 +145,7 @@ static void keep(Shelf1 *s, const char *name, const Rag *r) {
     size_t n = 3;
     if (r->press.n) a[n++] = (ImportArray){.name = "press", .p = (const uint8_t *)r->press.p, .rows = r->press.n, .deep = 1, .each = 1, .kind = 'f', .size = 4};
     if (r->slack.n) a[n++] = (ImportArray){.name = "slack", .p = (const uint8_t *)r->slack.p, .rows = r->slack.n, .deep = 1, .each = 1, .kind = 'f', .size = 4};
+    if (r->pair[0] != 0.f) a[n++] = (ImportArray){.name = "slack", .p = (const uint8_t *)r->pair, .rows = 2, .deep = 1, .each = 1, .kind = 'f', .size = 4};
     if (r->hold.n) a[n++] = (ImportArray){.name = "hold", .p = (const uint8_t *)r->hold.p, .rows = r->hold.n, .deep = 1, .each = 1, .kind = 'f', .size = 4};
     if (r->crease.n) a[n++] = (ImportArray){.name = "crease", .p = (const uint8_t *)r->crease.p, .rows = r->crease.n, .deep = 1, .each = 1, .kind = 'f', .size = 4};
     if (r->pin.n) a[n++] = (ImportArray){.name = "pin", .p = (const uint8_t *)r->pin.p, .rows = r->pin.n, .deep = 1, .each = 1, .kind = 'u', .size = 4};
@@ -214,6 +221,9 @@ static void filled(Shelf1 *s) {
     keep(s, "ball.npz", &b);
     keep(s, "cup.npz", &cup);
     keep(s, "rag.npz", &rag);
+    Rag pair = rag;
+    pair.pair[0] = 0.3f;
+    keep(s, "pair.npz", &pair);
     const Rag tube = rings(m, 0.05f, 0.2f, 0.3f, 0.9f, 0.33f, true, true, false, 0.f);
     Rag open = {.at = COPY_OF(m, tube.at), .tris = tube.tris};
     for (size_t i = 0; i < open.at.n; i++) AT(open.at, i).c[2] += 0.15f;
@@ -432,6 +442,70 @@ static int gathers(Shelf1 *s, size_t only) {
     }
     printf("gathers: %zu, %d bad\n", many, bad);
     return bad || !many;
+}
+/// A limb that comes straight down and is bent at its joint by `bend`, `off` out from its skin: rings of ROUND points, from `from` metres along it on.
+enum { ROUND_LIMB = 72, RINGS_LIMB = 112 };
+static Rag limb(Mem *m, double bend, double off, double from, double long_) {
+    Rag r = {0};
+    const double curve = 0.05, arc = curve * bend, up = 0.2;
+    for (uint32_t i = 0; i < RINGS_LIMB; i++) for (uint32_t j = 0; j < ROUND_LIMB; j++) {
+        const double s = from + (long_ - 2. * from + arc) * (double)i / (double)(RINGS_LIMB - 1), a = within((s - up) / curve, 0., bend), on = most(s - up - arc, 0.), g = TAU * (double)j / (double)ROUND_LIMB;
+        // Near the skin inside the bend, or its rings would cross there.
+        const double ease = off * within(least(s - from, long_ + arc - from - s) / 0.03, 0.2, 1.) * (1. - 0.7 * most(cos(g), 0.) * (fabs(s - up - arc / 2.) < 0.05 + arc / 2.)), far = 0.048 - 0.03 * s + ease, in = far * cos(g);
+        const double y = -curve * (1. - cos(a)) - sin(a) * on - cos(a) * in, z = -least(s, up) - curve * sin(a) - cos(a) * on + sin(a) * in;
+        PUSH(m, r.at, v3((float)(far * sin(g)), (float)y, (float)z));
+        PUSH(m, r.uvs, ((V2){{0.f, 0.f}}));
+        if (!i) continue;
+        const uint32_t v = i * ROUND_LIMB + j, w = i * ROUND_LIMB + (j + 1) % ROUND_LIMB;
+        PUSH(m, r.tris, (Tri){{v - ROUND_LIMB, v, w - ROUND_LIMB}});
+        PUSH(m, r.tris, (Tri){{w - ROUND_LIMB, v, w}});
+    }
+    return r;
+}
+/// A sleeve that is longer than its arm, and wider: folds inside the bend, none to speak of outside it, and no wider than it was asked. Pinned at both ends, it is told of no fault.
+static int sleeves(size_t only) {
+    static const struct { double bend; const char *stuff; float pair[2]; } ALL[] = {{0.5, "wool", {0.3f, 0.05f}}, {1.2, "linen", {0.3f, 0.05f}}, {1.75, "leather", {0.2f, 0.05f}}, {1.2, "wool", {0.02f, 0.f}}};
+    int bad = only > 3;
+    for (size_t i = only; i < 4 && i == only; i++) {
+        Mem own;
+        mem_open(&own);
+        Shelf1 s = {0};
+        mem_open(&s.m);
+        const Rag arm = limb(&own, ALL[i].bend, 0., 0., 0.5);
+        Rag r = limb(&own, ALL[i].bend, 0.012, 0.01, 0.5);
+        for (uint32_t j = 0; j < ROUND_LIMB; j++) { PUSH(&own, r.pin, j); PUSH(&own, r.pin, (RINGS_LIMB - 1) * ROUND_LIMB + j); }
+        r.pair[0] = ALL[i].pair[0]; r.pair[1] = ALL[i].pair[1];
+        keep(&s, "arm.npz", &arm);
+        keep(&s, "x.npz", &r);
+        const Json ask = read_ask(&own, drape_why(&own, "{\"path\": \"x.npz\", \"on\": \"arm.npz\", \"fabric\": \"%s\"}", ALL[i].stuff));
+        DrapeAnswer a[2] = {0};
+        DrapeFile f;
+        const char *why = NULL;
+        for (int k = 0; k < 2 && !why; k++) why = drape_asked(&own, &ask, &(DrapeAsker){reads, NULL, &s, k ? 7u : 1u}, &a[k]);
+        if (why || (why = drape_read(&own, a[0].file.p, a[0].file.n, false, 1., &f))) { printf("sleeve %zu: %s\n", i, why); bad++; goto next; }
+        if (a[0].file.n != a[1].file.n || memcmp(a[0].file.p, a[1].file.p, a[0].file.n)) { printf("sleeve %zu: another on seven threads\n", i); bad++; }
+        for (size_t k = 0; k < a[0].wrong.n; k++) { printf("sleeve %zu: %s\n", i, AT(a[0].wrong, k).what); bad++; }
+        // By a quarter of it round: how much longer a line along it is than where it was laid; and how far its rings are from their middles, against that.
+        double more[4] = {0}, wide_ = 0.;
+        for (uint32_t j = 0; j < ROUND_LIMB; j++) {
+            double is = 0., was = 0.;
+            for (uint32_t k = 1; k < RINGS_LIMB; k++) { const size_t v = k * ROUND_LIMB + j, o = v - ROUND_LIMB; is += dlen(dsub(AT(f.at, v), AT(f.at, o))); was += dlen(wide(sub(AT(r.at, v), AT(r.at, o)))); }
+            more[(j + ROUND_LIMB / 8) / (ROUND_LIMB / 4) % 4] += (is / was - 1.) / (double)(ROUND_LIMB / 4);
+        }
+        for (size_t v = 0; v < f.at.n; v++) {
+            double near = 1.;
+            for (size_t k = 0; k < arm.at.n; k += 3) near = least(near, dlen(dsub(AT(f.at, v), wide(AT(arm.at, k)))));
+            wide_ = most(wide_, near);
+        }
+        printf("sleeve %zu: %.0f%% more inside the bend, %.0f%% outside it, %.0f mm off at the most\n", i, more[0] * 100., more[2] * 100., wide_ * 1e3);
+        const double bent = 0.045 * ALL[i].bend / 0.5;              // what the inside of the bend is shorter by
+        if (!(more[0] > ALL[i].pair[0] * 0.6 + bent * 0.5) || !(more[2] < ALL[i].pair[0] * 1.15 + 0.03) || !(more[2] > -0.02) || !(wide_ < 0.035)) { printf("sleeve %zu: that is no sleeve\n", i); bad++; }
+    next:
+        mem_close(&s.m);
+        mem_close(&own);
+    }
+    printf("sleeves: %d bad\n", bad);
+    return bad;
 }
 /// A skirt of cotton pinned at its waist, cut 2.2 times as wide: how many folds it is in half way down.
 static size_t folds_of(const D3s at, uint32_t nu, uint32_t nv) {
@@ -768,6 +842,7 @@ static int refused(Shelf1 *s) {
         {"t", "{\"through\": [[0, 0, 1], [0, 0]], \"on\": \"ball.npz\"}", "place 1"}, {"t", "{\"through\": [[0, 0, 1], [0, 0, 1]], \"on\": \"ball.npz\"}", "are one"}, {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]]}", "on is"},
         {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]], \"on\": \"ball.npz\", \"wide\": -1}", "metres"}, {"r", "{\"path\": \"ball.npz\", \"on\": \"ball.npz\"}", "no array o"}, {"r", "{\"path\": \"rag.glb\", \"on\": \"ball.npz\"}", "is no .npz"},
         {"r", "{\"on\": \"ball.npz\"}", "path is an .npz"}, {"s", "{\"path\": \"three.npz\", \"floor\": 0.2}", NULL},
+        {"s", "{\"path\": \"pair.npz\", \"floor\": 0}", "is not one tube"},
         {"s", "{\"path\": \"hung.npz\", \"gravity\": [0, 1]}", "gravity is a number"}, {"s", "{\"path\": \"hung.npz\", \"gravity\": \"low\"}", "gravity is a number"},
     };
     int bad = 0;
@@ -878,7 +953,7 @@ int main(int n, char **of) {
     const int only = n > 2 ? atoi(of[2]) : 0;
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "corners") ? corners(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "sleeve") ? sleeves((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "corners") ? corners(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
     mem_close(&s.m);
     return bad;
 }

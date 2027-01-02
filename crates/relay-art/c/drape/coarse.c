@@ -96,7 +96,7 @@ Edges drape_halved(Mem *m, DrapeCloth *c) {
     c->cuts = cuts;
     halfway3(m, &c->rest, mid);
     halfway3(m, &c->way, mid);
-    Reals *const BY[] = {&c->slack[0], &c->slack[1], &c->stiff, &c->weight, &c->press, &c->packed, &c->hold, &c->crease};
+    Reals *const BY[] = {&c->slack[0], &c->slack[1], &c->stiff, &c->weight, &c->press, &c->packed, &c->hold, &c->crease, &c->along};
     for (size_t i = 0; i < sizeof BY / sizeof *BY; i++) halfway(m, BY[i], mid);
     if (c->pin.n) for (size_t i = 0; i < mid.n; i++) PUSH(m, c->pin, AT(c->pin, AT(mid, i).v[0]) && AT(c->pin, AT(mid, i).v[1]));
     // Two sides whose ends are sewn are sewn in their middles.

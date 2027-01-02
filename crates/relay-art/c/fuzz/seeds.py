@@ -611,6 +611,10 @@ elif of in ("npz", "own", "coat", "drape"):
         two = dict(more, slack=npy("<f4", (n, 2), [.05, .1] * n))
         put(b"\0" + npz(zipfile.ZIP_DEFLATED, verts=npy("<f8", (n, 3), v, True), faces=npy("<u2", (len(f) // 3, 3), f), **two))
         put(b"\2" + npz(zipfile.ZIP_STORED, v=npy("<f4", (n, 3), v), f=npy("<i8", (len(f) // 3, 3), f)))
+        # A tube of 6 rings of 8, longer along it and wider round it than it lies.
+        rings = [x for i in range(6) for j in range(8) for x in (.05 * math.cos(j * math.pi / 4), .05 * math.sin(j * math.pi / 4) + .004 * i * i, .3 + .03 * i)]
+        quads = [x for i in range(5) for j in range(8) for a, b in [(i * 8 + j, i * 8 + (j + 1) % 8)] for x in (a, b, a + 8, b, b + 8, a + 8)]
+        put(b"\0" + npz(zipfile.ZIP_STORED, v=npy("<f4", (48, 3), rings), f=npy("<i4", (80, 3), quads), slack=npy("<f4", (2,), [.3, .05]), pin=npy("<i4", (2,), [0, 44])))
         for b in glbs():
             if len(b) < 20000: put(b"\0" + b); put(b"\3" + b)
         dict_of(["PK\x01\x02", "PK\x05\x06", "'descr'", "'fortran_order': True", "'shape': (25,", "'<f8'", "4294967295", "v.npy", "f.npy", "pin.npy", "slack.npy", "press.npy", "packed.npy", "stiff.npy", "weight.npy", "rest.npy", "way.npy", "seams.npy", "cords.npy", "tight.npy", "POSITION", "\"matrix\"", "\"scale\"", "\"byteStride\":"])
