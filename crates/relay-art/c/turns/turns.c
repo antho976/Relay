@@ -286,8 +286,9 @@ static void lead(const Led *w, Found *f, uint8_t *in, V3 p) {
         }
         if (!bvh_nearest(&by->tree, q, top + went < 1e9f ? (top + went) * 1.0001f + 1e-5f : INFINITY, &n) && !bvh_nearest(&by->tree, q, INFINITY, &n)) return;
         // Nothing lay within `last` of where it was, nor lies within n.d of where it is: when the two reach one another, no skin is between, and it is on the same side still.
-        // To ask how often the skin goes round it costs more than all else here.
-        if (!(went < (last + n.d) * .999f)) inside = off <= 0.f && within_it(&by->wind, q);
+        // To ask how often the skin goes round it costs more than all else here. (On a sliver as long as a post and .6 mm wide the nearest place is some hundredths of a millimetre off in floats:
+        // so near to the skin that it matters it is asked, or what left the post went on being in it in the open air.)
+        if (!(went < (last + n.d) * .999f - hair)) inside = off <= 0.f && within_it(&by->wind, q);
         last = top = n.d;
         leap = known = INFINITY;
         // How deep is how far from the closed skin: a sheet within it is no way out.

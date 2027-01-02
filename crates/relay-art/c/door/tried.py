@@ -2590,5 +2590,17 @@ told("an end frays where length is", fray_.v[:, 2].min() > .06 and fray_.v[:, 2]
 # A cord has the more sides the thicker it is.
 many_ = [int((np.abs(ra.cords([(0, 0, 0), (.3, 0, 0)], r_, pin=[0, -1]).mesh().v[:, 0]) < .1 * r_).sum()) for r_ in (.002, .006, .02)]
 told("a thick cord has more sides", many_ == [8, 10, 16], many_)
+
+# A half cut by a field, its wall some tenths of a cell beside the plane: one closed skin when it is mirrored, no slit and no wall in it.
+for cell_ in (.02, .01):
+    bar_h = ra.surface(lambda p: np.maximum(ra.strokes(p, [np.array([(0, -.5, .8), (0, .5, .8)])], r=.16), -p[:, 0]), (-.05, -.8, .5), (.3, .8, 1.1), cell_).mirror("x", weld=True)
+    e_ = np.unique(np.sort(np.concatenate([bar_h.f[:, [0, 1]], bar_h.f[:, [1, 2]], bar_h.f[:, [2, 0]]]), 1), axis=0, return_counts=True)[1]
+    told(f"a half by a field is mirrored to one skin, cells of {cell_}", (e_ == 2).all() and not (np.abs(bar_h.v[bar_h.f][:, :, 0]) < 1e-3).all(1).any() and bar_h.v[np.abs(bar_h.v[:, 0]) < 1e-4, 2].max() > .959, (int((e_ != 2).sum()),))
+
+# A door that slides through a thin post it touches at the start: in it no deeper than half of the post, and out of it behind it.
+lamp_ = [ra.solid.lathe([(0, 0), (.06, 0), (.06, .02), (.045, .03), (0, .03)], mat="Iron"), ra.solid.lathe([(0, .16), (.045, .16), (.06, .17), (.02, .2), (0, .2)], mat="Iron"), ra.solid.cyl(.003, .14, at=(.045, 0, .095), mat="Iron").around(4)]
+with contextlib.redirect_stderr(io.StringIO()):
+    deep_ = ra.works({"body": lamp_[0] + lamp_[1] + lamp_[2], "door": ra.solid.box((.05, .003, .12), at=(0, -.047, .095), mat="Brass").bevel(.0008)}, pins={"door": ((.025, -.047, .095), (0, 0, 1))}).go({"door": (0, 110)}).hits
+told("what has left a thin post is not in it in the open air", all(h["deep"] <= .003 for h in deep_), [h["deep"] for h in deep_])
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
