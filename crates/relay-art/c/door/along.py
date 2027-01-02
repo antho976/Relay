@@ -133,7 +133,7 @@ GIVES = {
     "heap": (lambda: ra.heap([body], on=[ground]).mesh, None, None, "has bones or shapes", 0),
 }
 # No mesh of theirs, or one with nothing of this one's; and what is a solid's of cloth, clay or a figure, and refused or a step of those above.
-ELSE = ("right on_photo carried point_ways to_rim by_line grown taut bake dented strands collide posed shaped pulled write check look view render drawn_to "
+ELSE = ("right on_photo carried point_ways to_rim by_line grown taut bake dented strands crackle touched collide posed shaped pulled write check look view render drawn_to "
         "along ball belt bevel blend bounds buckle burst buttons chips comb cord cracks dents draw drips extrude fit flap follow frill greeble grooves inset lattice limb mark meld on over pits place pull push ribbon rivets row scatter "
         "sculpt set strokes swell taper thicken tooled trim tufts worn wrap zip").split()
 

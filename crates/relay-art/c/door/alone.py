@@ -333,6 +333,7 @@ NONE = {
     "Mesh Row Wrong ask npz picture read said seen face limbs grasp": "no thing is made by it, or it is the maker's own",
     "Mesh.right Mesh.bounds Mesh.on Mesh.drawn_to Mesh.on_photo Mesh.point_ways Mesh.collide Mesh.write Mesh.check Mesh.look Mesh.render": "it looks, or writes",
     "outside Mesh.outside": "what stands outside it, by ray",
+    "Mesh.crackle Mesh.touched": "numbers for the maker to paint with",
     "solid.adopt solid.clay solid.file solid.form solid.label solid.mesh solid.pictures solid.surface solid.svg solid.blend solid.loft solid.scatter": "a maker's own shape or file goes in, or it is another's way",
     "cloth.band cloth.drape cloth.frill cloth.puff cloth.scarf cloth.sheet cloth.skirt cloth.tabard cloth.veil cloth.wear cloth.hang cloth.cape": "needs a figure of a recipe",
     "Mesh.ball Mesh.belt Mesh.buckle Mesh.burst Mesh.buttons Mesh.cord Mesh.draw Mesh.flap Mesh.frill Mesh.keep Mesh.limb Mesh.mark Mesh.meld Mesh.over Mesh.place Mesh.pull Mesh.push Mesh.ribbon Mesh.row Mesh.sculpt Mesh.set Mesh.soften Mesh.strokes Mesh.swell "
@@ -341,7 +342,7 @@ NONE = {
 
 
 # Remarks that another has in hand: {what it begins with: (the things, why)}. To be empty.
-WAITS = {"metal_half": ("grass moss bristle wool", "a look read back from a file has a metal of .5 where the file says none")}
+WAITS = {}
 
 
 def all_means():

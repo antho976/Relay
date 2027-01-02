@@ -261,6 +261,7 @@ static void refused(void) {
         {KINDS, "{\"do\": \"bones\", \"at\": {\"arm\": [1, 2]}}", "arm is a place"},
         {BODY, "{\"do\": \"onebody\", \"detail\": 9}", "detail is"}, {BODY_OPEN, "{\"do\": \"onebody\", \"names\": [\"trunk\", \"head\"]}", "trunk is open"},
         {BODY, "{\"do\": \"turns\"}", "turns wants the array `pose`"},
+        {BAD_BY, "{\"do\": \"cracks\"}", "cracks wants the array `at`"}, {KINDS, "{\"do\": \"cracks\"}", "what its layer is in"},
         {KINDS, "{\"do\": \"onebody\"}", "part"}, {KINDS, "{\"do\": \"grasp\"}", "chains is a list"}, {KINDS, "{\"do\": \"cords\"}", "cords takes at (n, 3)"}, {KINDS, "{\"do\": \"grasp\", \"chains\": [{\"at\": [[0, 0, 1], [1, 2]]}]}", "chain 0: at is"},
         {KINDS, "{\"do\": \"grasp\", \"chains\": [{\"at\": [[0, 0, 1], [0, 0, 2]], \"r\": [0.1, 0.1], \"hinge\": [[0, 1, 0]], \"lo\": [5], \"hi\": [-5]}]}", "which is no way"},
         // Said after the trees of the high one were made, these were never given back.

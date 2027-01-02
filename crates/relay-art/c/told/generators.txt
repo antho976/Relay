@@ -1,6 +1,5 @@
 All take seed=; metres; stand on z = 0; a wrong kind= is answered with all there are. Of several materials: a.add(kit, at, rot, mats={"Bark": "OakBark"}), a.done(collide="mesh"); kit.solid("Wood")
 world.rock(size, kind="crag", rough=.5, fine=150)  boulder crag cliff; size: longest side or (x, y, z)
-  a.texture({"Rock": tex.like("limestone", moss=.3)})
 world.rock(200, "tower")  its height: tower pillar spire arch columns
 world.terrain(size, height, kind="mountains", erode=1, plan, pads=[(x, y, r)], tris=60000, res=1025, name)  mountains hills canyon island volcano
   dunes; valley, canyon along x. streams= pools= lake= paths= falls and terraces: art_spec("water"); roads=: rooms.

@@ -1039,6 +1039,107 @@ int64_t sums_nearest(const SumsAt *at, const void *tree, size_t n, int32_t *whic
     return atomic_load(&s.bad.bad);
 }
 
+// ---- the nearest crack: bits by the cell their middle lies in, first by small cells, and where nothing is so near by large ones
+/// from[h] to from[h + 1] of no: those whose cell stirs to h.
+typedef struct { uint32_t *from, *no, mask; double cell; } Bins;
+static uint32_t bins_of(size_t n) { uint32_t k = 64; while (k < n && k < 1u << 28) k *= 2; return k; }
+static size_t bins_room(size_t n) { return (size_t)bins_of(n) + 2 + n; }
+size_t sums_cracks_room(size_t bits, size_t sites) { return (bins_room(bits) * 2 + bins_room(sites)) * sizeof(uint32_t); }
+static uint32_t bin_at(const Bins *b, const uint32_t c[3]) { return stir(c[0] * GX + c[1] * GY + c[2] * GZ) & b->mask; }
+/// Middles of two ends, or places themselves.
+static uint32_t bin_of(const Bins *b, const float *p, bool ends) {
+    uint32_t c[3];
+    for (int k = 0; k < 3; k++) (void)into((ends ? ((double)p[k] + (double)p[3 + k]) * .5 : (double)p[k]) / b->cell, &c[k]);
+    return bin_at(b, c);
+}
+static Bins bins_made(uint32_t **room, const float *p, size_t n, size_t wide, bool ends, double cell) {
+    Bins b = {*room, *room + bins_of(n) + 2, bins_of(n) - 1, cell};
+    *room += bins_room(n);
+    memset(b.from, 0, ((size_t)b.mask + 3) * sizeof *b.from);
+    for (size_t i = 0; i < n; i++) b.from[bin_of(&b, p + i * wide, ends) + 2]++;
+    for (size_t i = 2; i <= (size_t)b.mask + 2; i++) b.from[i] += b.from[i - 1];
+    for (size_t i = 0; i < n; i++) b.no[b.from[bin_of(&b, p + i * wide, ends) + 1]++] = (uint32_t)i;
+    return b;
+}
+/// Those round a cell, kept while the places stay in it, as the pixels of a picture do.
+typedef struct { uint32_t c[3], many, a[27], b[27]; bool any; } Round;
+static void round_of(const Bins *b, const double p[3], Round *r) {
+    uint32_t c[3];
+    for (int k = 0; k < 3; k++) (void)into(p[k] / b->cell, &c[k]);
+    if (r->any && c[0] == r->c[0] && c[1] == r->c[1] && c[2] == r->c[2]) return;
+    memcpy(r->c, c, sizeof c);
+    r->any = true; r->many = 0;
+    for (uint32_t i = 0; i < 27; i++) {
+        const uint32_t e[3] = {c[0] + i % 3 - 1, c[1] + i / 3 % 3 - 1, c[2] + i / 9 - 1}, h = bin_at(b, e), from = b->from[h], to = b->from[h + 1];
+        bool twice = from == to;
+        for (uint32_t k = 0; k < r->many; k++) twice |= r->a[k] == from;
+        if (!twice) { r->a[r->many] = from; r->b[r->many++] = to; }
+    }
+}
+typedef struct { const SumsAt *at; const float *normal; const SumsCracks *of; Bins small, large, sites; double half; float *far, *loose; int32_t *which, *site; Bad bad; } Cracks;
+/// The nearest of those round p. Where two are as near, as at the end of one that stops on another, the one that p lies beside and not behind its end.
+static double crack_near(const Cracks *s, const Bins *b, const Round *r, const double p[3], const float *n, int32_t *which, double *loose) {
+    const double reach = s->of->deep * s->of->deep;
+    double best = INFINITY, sum = 0.;
+    for (uint32_t k = 0; k < r->many; k++) for (uint32_t i = r->a[k]; i < r->b[k]; i++) {
+        const uint32_t no = b->no[i];
+        const float *q = s->of->bit + (size_t)no * 9;
+        if (n && n[0] * q[6] + n[1] * q[7] + n[2] * q[8] < .2f) continue;
+        const double a[3] = {p[0] - (double)q[0], p[1] - (double)q[1], p[2] - (double)q[2]}, l[3] = {(double)q[3] - (double)q[0], (double)q[4] - (double)q[1], (double)q[5] - (double)q[2]};
+        const double ll = l[0] * l[0] + l[1] * l[1] + l[2] * l[2], t = (a[0] * l[0] + a[1] * l[1] + a[2] * l[2]) / (ll > 0. ? ll : 1.), e = dmost(0., dleast(1., t));
+        const double u = a[0] - l[0] * e, v = a[1] - l[1] * e, w = a[2] - l[2] * e, o = u * u + v * v + w * w, d = o * (e == t ? 1. : 1.002);
+        // Along a straight line of them from -deep to deep this comes to 32 / 35 of its deep.
+        if (o < reach) { const double k = 1. - o / reach; sum += k * k * k * sqrt(ll) * (double)s->of->much[no]; }
+        if (!(d < best)) continue;
+        best = d;
+        const double side = (double)q[6] * (l[1] * a[2] - l[2] * a[1]) + (double)q[7] * (l[2] * a[0] - l[0] * a[2]) + (double)q[8] * (l[0] * a[1] - l[1] * a[0]);
+        *which = (int32_t)(no * 2 + (side < 0.));
+    }
+    *loose = sum * (35. / 32.) / s->of->deep;
+    return sqrt(best);
+}
+static void cracks_lot(void *of, size_t from, size_t to, uint32_t who) {
+    Cracks *s = of;
+    (void)who;
+    Round small = {.any = false}, large = {.any = false}, sites = {.any = false};
+    for (size_t at = from; at < to; at += HAND) {
+        const size_t n = to - at < HAND ? to - at : HAND;
+        double x[3][HAND];
+        if (!places(s->at, at, n, x[0], x[1], x[2], &s->bad)) return;
+        for (size_t i = 0; i < n; i++) {
+            const double p[3] = {x[0][i], x[1][i], x[2][i]};
+            const float *way = s->normal ? s->normal + (at + i) * 3 : NULL;
+            int32_t which = -1, site = -1;
+            double loose = 0., less;
+            round_of(&s->small, p, &small);
+            double far = crack_near(s, &s->small, &small, p, way, &which, &loose);
+            if (!(far <= s->small.cell - s->half)) { round_of(&s->large, p, &large); which = -1; far = crack_near(s, &s->large, &large, p, way, &which, &less); }
+            if (!(far <= s->large.cell - s->half)) {
+                double best = INFINITY;
+                far = s->large.cell - s->half; which = -1;
+                round_of(&s->sites, p, &sites);
+                for (uint32_t k = 0; k < sites.many; k++) for (uint32_t j = sites.a[k]; j < sites.b[k]; j++) {
+                    const float *q = s->of->site + (size_t)s->sites.no[j] * 3;
+                    const double u = p[0] - (double)q[0], v = p[1] - (double)q[1], w = p[2] - (double)q[2], d = u * u + v * v + w * w;
+                    if (d < best) { best = d; site = (int32_t)s->sites.no[j]; }
+                }
+            }
+            s->loose[at + i] = (float)loose; s->far[at + i] = (float)far; s->which[at + i] = which; s->site[at + i] = site;
+        }
+    }
+}
+int64_t sums_cracks(const SumsAt *at, const float *normal, const SumsCracks *of, void *room, float *far, int32_t *which, int32_t *site, float *loose) {
+    Cracks s = {.loose = loose, .at = at, .normal = normal, .of = of, .far = far, .which = which, .site = site, .bad = {-1}};
+    uint32_t *r = room;
+    for (size_t i = 0; i < of->bits; i++) { const float *q = of->bit + i * 9; const double a = (double)q[3] - (double)q[0], b = (double)q[4] - (double)q[1], c = (double)q[5] - (double)q[2]; s.half = dmost(s.half, sqrt(a * a + b * b + c * c) * .5); }
+    s.half *= 1.001;
+    s.small = bins_made(&r, of->bit, of->bits, 9, true, of->deep * 1.1 + s.half);
+    s.large = bins_made(&r, of->bit, of->bits, 9, true, of->deep * 6. + s.half);
+    s.sites = bins_made(&r, of->site, of->sites, 3, false, of->apart);
+    shared(at->n, at->threads, cracks_lot, &s);
+    return atomic_load(&s.bad.bad);
+}
+
 // ---- a skin over a grid: out from what is there by the ball, and back again (a closing). Worked out a block at a time with so much round it as the ball reaches: which
 // block a place is in says what is done there, and threads only who does it. Ways in cells, to the nearest place of a skin that lies between two cells.
 enum { BLOCK = 32, HELD = 7 };       // floats a cell: what is there, how far out of it, the ball, the way to the nearest (3) and its square

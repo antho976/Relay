@@ -9,6 +9,7 @@
 // run: through 40
 // run: skin 12
 // run: nearest 60
+// run: cracks 40
 // run: odd
 // threads: strokes 6
 // threads: ovals 6
@@ -18,6 +19,7 @@
 // threads: through 6
 // threads: skin 2
 // threads: nearest 6
+// threads: cracks 6
 // threads: noise
 // threads: odd
 // Each sum against the plain formula, worked out in doubles over every piece; and that a place is answered alike, to the bit, whatever is asked with it.
@@ -790,6 +792,54 @@ static void nearest(int rounds) {
         mem_close(&m);
     }
 }
+/// Cracks on both skins of a thin wall: as all of them looked at say it, how far, which, on which side of it; far from them all the nearest site; and no place sees those of the other skin.
+static void cracks(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        const size_t many = round < 6 ? (size_t)round : 1 + (size_t)(chance() * 1500.), sites = 1 + (size_t)(chance() * 800.), n = 1 + (size_t)(chance() * 4000.);
+        const double size = pow(10., about(2.)), deep = size * (.02 + .2 * chance());
+        Mem m;
+        mem_open(&m);
+        Floats bit = {0}, much = {0}, site = {0}, normal = {0}, far = {0}, loose = {0};
+        Numbers which = {0}, by = {0}, room = {0};
+        for (size_t i = 0; i < many; i++) {
+            const double x = about(size), y = about(size), a = about(3.1415926), l = round % 7 == 3 ? 0. : .4 * deep * chance(), up = i % 2 ? 1. : -1., z = up * .01 * size;
+            const double q[9] = {x, y, z, x + l * cos(a), y + l * sin(a), z, 0., 0., up};
+            for (int k = 0; k < 9; k++) PUSH(&m, bit, (float)q[k]);
+            PUSH(&m, much, (float)chance());
+        }
+        for (size_t i = 0; i < sites * 3; i++) PUSH(&m, site, i % 3 == 2 ? 0.f : (float)about(size));
+        Doubles on = {0};
+        Places a;
+        for (size_t i = 0; i < 3 || i < many * 3; i++) PUSH(&m, on, many ? (double)AT(bit, i / 3 * 9 + i % 3) : 0.);
+        strewn(&a, 3, n, size, &on);
+        for (size_t i = 0; i < n; i++) { AT(a.p, i * 3 + 2) = (i % 3 ? 1. : -1.) * .01 * size; PUSH(&m, normal, 0.f); PUSH(&m, normal, 0.f); PUSH(&m, normal, i % 3 ? 1.f : -1.f); }
+        SIZED(&m, far, n); SIZED(&m, loose, n); SIZED(&m, which, n); SIZED(&m, by, n); SIZED(&m, room, sums_cracks_room(many, sites) / 4 + 1);
+        const SumsAt at = {.p = a.p.p, .n = n, .wide = 3, .fine = 1, .threads = 1 + (uint32_t)round % 5};
+        const SumsCracks of = {bit.p, much.p, many, site.p, sites, deep, size * 3.};
+        if (sums_cracks(&at, normal.p, &of, room.p, far.p, which.p, by.p, loose.p) != -1) SAY("cracks: a place is refused\n");
+        for (size_t i = 0; i < n; i += 7) {
+            const double *p = &AT(a.p, i * 3);
+            double best = INFINITY, sum = 0., end = 1., near_ = INFINITY;
+            int32_t no = -1, one = -1;
+            for (size_t k = 0; k < many; k++) {
+                const float *q = bit.p + k * 9;
+                if ((q[8] > 0.f) != (i % 3 != 0)) continue;
+                const double lx = (double)q[3] - (double)q[0], ly = (double)q[4] - (double)q[1], ax = p[0] - (double)q[0], ay = p[1] - (double)q[1], az = p[2] - (double)q[2], ll = lx * lx + ly * ly;
+                const double t = ll > 0. ? (ax * lx + ay * ly) / ll : 0., e = dmost(0., dleast(1., t)), o = hypot(hypot(ax - e * lx, ay - e * ly), az), d = o * (e == t ? 1. : sqrt(1.002));
+                if (o < deep) sum += pow(1. - o * o / deep / deep, 3.) * sqrt(ll) * (double)AT(much, k);
+                if (d < best) { best = d; no = (int32_t)(k * 2) + ((lx * ay - ly * ax) * (double)q[8] < 0.); end = e; }
+            }
+            for (size_t k = 0; k < sites; k++) { const double d = hypot(hypot(p[0] - (double)AT(site, k * 3), p[1] - (double)AT(site, k * 3 + 1)), p[2] - (double)AT(site, k * 3 + 2)); if (d < near_) { near_ = d; one = (int32_t)k; } }
+            if (AT(which, i) < 0 ? best < deep * 6. || AT(by, i) != one : AT(which, i) != no || fabs((double)AT(far, i) - best) > 1e-4 * size) SAY("cracks: %d (%d) at %g and not %d (%d) at %g, %g along it\n", AT(which, i), AT(by, i), (double)AT(far, i), no, one, best, end);
+            if (fabs((double)AT(loose, i) - sum * 35. / 32. / deep) > 1e-3) SAY("cracks: loose %g and not %g\n", (double)AT(loose, i), sum * 35. / 32. / deep);
+        }
+        marked(&far); marked(&loose);
+        AT(a.p, (n - 1) * 3 + 1) = NAN;
+        if (sums_cracks(&at, normal.p, &of, room.p, far.p, which.p, by.p, loose.p) != (int64_t)n - 1) SAY("cracks: NaN is taken\n");
+        mem_close(&a.m);
+        mem_close(&m);
+    }
+}
 /// Two balls side by side and a skin over them, on grids of any shape: what stands out is as it was, between them it goes over as the ball of `wide` that lies on both, and a grid says at places what was put in.
 static void skin(int rounds) {
     for (int round = 0; round < rounds; round++) {
@@ -882,6 +932,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "through")) through(many);
     else if (!strcmp(what, "skin")) skin(many);
     else if (!strcmp(what, "nearest")) nearest(many);
+    else if (!strcmp(what, "cracks")) cracks(many);
     else if (!strcmp(what, "odd")) odd();
     else return 2;
     printf("%s: %zu bad, %016llx\n", what, bad, (unsigned long long)told);

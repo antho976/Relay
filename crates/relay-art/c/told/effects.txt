@@ -2,9 +2,6 @@ They move, loop after `loop` seconds and light things.
 ```
 effect("Orb", "orb", size=.24, color="blood")
 effect("Tie", "beam", at=[-.6, 0, 2.1], to=[.9, -.2, 0], color="arcane")
-effect("Lit", "flame", like="torch")
-effect("Blown", "leaves", wind=[2, 0, 0])
-effect("Fall", "stream", path=[[0, 0, 2.2], [.1, 0, 1.4], [0, .1, 0]], color="frost")
 render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
 ```
 effect("Orb", "orb")  then render(..., effects="Orb") or a list (24 at most); alone: render(..., of="Orb")

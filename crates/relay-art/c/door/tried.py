@@ -2659,5 +2659,56 @@ for what_, make_ in (("a field", lambda: ra.surface(lambda p: np.linalg.norm(p, 
     told(what_ + " as it should be: no word", not said_of(make_), said_of(make_)[:200])
 x_ = np.linspace(0, .01, 50)
 told("noise takes a column and numbers", not said_of(lambda: ra.noise((x_, 0, 0), .0006)) and np.array_equal(ra.noise((x_, 0, 0), .0006), ra.noise(np.c_[x_, 0 * x_, 0 * x_], .0006)))
+
+# Cracks that come one after another, on a flat piece of 2 mm: a new one ends on an older one at a right angle, a piece has one number all over, and what is asked of a few places is as of all.
+def box_(lo, hi):
+    lo, hi = np.float64(lo), np.float64(hi)
+    c_ = np.float64([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)])
+    return ra.Mesh(np.float32(np.concatenate([(lo + (hi - lo) * c_)[list(f_)] for f_ in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))])), np.concatenate([[(i * 4, i * 4 + 1, i * 4 + 2), (i * 4, i * 4 + 2, i * 4 + 3)] for i in range(6)]))
+
+
+flat_ = ra.Mesh(np.float32([[0, 0, 0], [.2, 0, 0], [.2, .2, 0], [0, .2, 0]]), [[0, 1, 2], [0, 2, 3]])
+u_ = (np.arange(800) + .5) / 800 * .2
+p_ = np.float32(np.stack([*np.meshgrid(u_, u_), np.zeros((800, 800))], -1))
+n_ = np.zeros_like(p_)
+n_[..., 2] = 1
+k_ = flat_.crackle(.002, much=.5, seed=3)
+c_ = k_(p_, n_)
+step_ = (c_.plate[:, 1:] != c_.plate[:, :-1]) & (np.minimum(c_.far[:, 1:], c_.far[:, :-1]) > 3e-4)
+told("a plate ends at a crack and nowhere else", step_.mean() < 2e-5 and k_.plates > 600, f"{step_.mean():.1e} {k_}")
+long_ = np.linalg.norm(k_.lines[:, 1] - k_.lines[:, 0], axis=1)
+apart_ = 2 * .04 / long_.sum() / .002
+told("cracks are 3 to 10 thicknesses apart", 3 < apart_ < 10, f"{apart_:.1f}")
+told("a crack takes of the pixels what it is wide", abs(c_.line.sum() * (.2 / 800) ** 2 / (long_ * k_._wide).sum() - 1) < .12, f"{c_.line.sum() * (.2 / 800) ** 2 / (long_ * k_._wide).sum():.3f}")
+few_, c_ = k_(p_[::97, ::31], n_[::97, ::31], pixel=.2 / 800), k_(p_, n_, pixel=.2 / 800)
+told("a few places are answered as all are", all(np.array_equal(getattr(few_, x), getattr(c_, x)[::97, ::31]) for x in ("far", "plate", "line", "lift", "lost")))
+bit_, wide_ = k_._rounded()
+on_ = (bit_[1:, :3] == bit_[:-1, 3:6]).all(1)
+told("seen near a crack goes round and grows thin by little", np.abs(np.diff(wide_))[on_].max() < .2 * wide_.max() and (unit_ := (lambda x: x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12))(bit_[:, 3:6] - bit_[:, :3])) is not None and np.percentile((unit_[1:] * unit_[:-1]).sum(1)[on_], 2) > .97, f"{np.abs(np.diff(wide_))[on_].max() / wide_.max():.2f} {np.percentile((unit_[1:] * unit_[:-1]).sum(1)[on_], 2):.3f}")
+x_ = flat_.crackle(.002, much=.8, lost=.2, rub=lambda p: (p[:, 0] > .1) * 1., seed=3)(p_, n_).lost
+told("what falls is what is rubbed, and as much as is said", abs(x_.mean() - .2) < .04 and x_[:, 400:].mean() > 2 * x_[:, :400].mean(), f"{x_.mean():.2f} {x_[:, :400].mean():.2f} {x_[:, 400:].mean():.2f}")
+g_ = flat_.crackle(.002, much=.3, grain=(0, 1, 0), across=3).lines
+told("along the grain", np.abs(g_[:, 1, 1] - g_[:, 0, 1]).sum() > 3 * np.abs(g_[:, 1, 0] - g_[:, 0, 0]).sum())
+for what_, call_, says_ in (("no thickness", lambda: flat_.crackle(0), "thick"), ("a pull of another length", lambda: flat_.crackle(.002, pull=[1, 2, 3]), "pull is (3,)"), ("millions of plates", lambda: flat_.crackle(1e-5), "million plates"), ("a way that is none", lambda: flat_.crackle(.002, grain=(1, 2)), "grain"),
+                            ("half a crack", lambda: flat_.crackle(.002, much=2), "much"), ("ways for other places", lambda: k_(p_, n_[0]), "one way for each"), ("a hand larger than the thing", lambda: flat_.touched(hand=3), "hand is 3"), ("water from nowhere", lambda: flat_.touched(source=[(9, 9, 9)]), "source"), ("a name for a mesh", lambda: flat_.touched("strap"), "other meshes")):
+    try:
+        call_()
+        told(f"refused: {what_}", False)
+    except ra.Wrong as e_:
+        told(f"refused: {what_}", says_ in str(e_), str(e_)[:160])
+
+# Where things touch: a box with a strap round it, a lid that stands over it and a nail; and a board that leans, with a rail at its foot.
+chest_, lid_, strap_, nail_ = box_((-.4, -.25, 0), (.4, .25, .4)), box_((-.42, -.27, .4), (.42, .27, .45)), box_((-.03, -.256, 0), (.03, -.25, .4)), box_((.2, -.26, .3), (.21, -.25, .31))
+front_ = lambda x, z: (np.float32([[x, -.25, z]]), np.float32([[0, -1, 0]]))
+w_ = chest_.touched([lid_, strap_, nail_], hand=.02)
+told("metres to what touches it", all(abs(w_(*front_(x, z)).touch[0] - d) < 4e-4 for x, z, d in ((.05, .2, .02), (-.2, .2, .17), (.1, .35, .05))), [float(w_(*front_(x, z)).touch[0]) for x, z in ((.05, .2), (-.2, .2), (.1, .35))])
+told("a finger comes to what is open and not under a lid or beside a strap", w_(*front_(-.2, .2)).hand[0] > .95 and w_(*front_(-.2, .398)).hand[0] < .05 and w_(*front_(.0302, .2)).hand[0] < .7, [float(w_(*front_(x, z)).hand[0]) for x, z in ((-.2, .2), (-.2, .398), (.0302, .2))])
+w_ = (chest_ + lid_ + nail_).touched(source=nail_)
+told("rust runs from the nail down and nowhere else", w_(*front_(.205, .15)).runs[0] > .3 and w_(*front_(.205, .36)).runs[0] < .02 and w_(*front_(.3, .15)).runs[0] < .02, [float(w_(*front_(x, z)).runs[0]) for x, z in ((.205, .15), (.205, .36), (.3, .15))])
+u_, v_ = np.meshgrid(np.linspace(-.3, .3, 200), np.linspace(0, .4, 200))
+i_ = np.arange(40000).reshape(200, 200)
+board_ = ra.Mesh(np.float32(np.stack([u_, v_, v_ * .12 + .012 * np.exp(-((v_ - .05) / .01) ** 2)], -1).reshape(-1, 3)), np.concatenate([np.stack([i_[:-1, :-1], i_[:-1, 1:], i_[1:, 1:]], -1).reshape(-1, 3), np.stack([i_[:-1, :-1], i_[1:, 1:], i_[1:, :-1]], -1).reshape(-1, 3)]))
+o_ = board_.touched()(board_.v, np.float32(np.tile([0, 0, 1], (40000, 1)))).lies.reshape(200, 200)
+told("water lies before the rail", o_[(v_ > .06) & (v_ < .09)].mean() > 10 * o_[v_ > .12].mean(), f"{o_[(v_ > .06) & (v_ < .09)].mean():.3f} {o_[v_ > .12].mean():.4f}")
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

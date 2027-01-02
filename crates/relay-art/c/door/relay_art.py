@@ -1787,6 +1787,22 @@ class Mesh:
             raise Wrong("it has no open edge: it is closed", "an open sheet of your own, its triangles anticlockwise from its front")
         return np.stack([a[i], b[i]], 1), i % len(self.f)
 
+    def crackle(self, thick, much=.5, shrink=.03, grain=None, across=1, pull=None, weak=None, starts=(), rough=.3, curl=.5, lost=0, rub=None, seed=1):
+        """How a layer on this mesh cracks as it dries: paint, glaze, varnish, mud, lacquer, old hide. One crack after another, across the pull, until it ends on an older one at about a right angle; wide
+        and old ones first, hair-thin ones last. c = m.crackle(.0006); o = c(maps["p"], maps["n"]): what you paint by, and it says what.
+        thick: metres of the layer: the plates are some 4 to 8 times as wide. much: 0 the first few cracks .. 1 all it can. shrink: how much smaller it got: paint .03, mud .1, glaze .01: the width of cracks.
+        grain: which way what is under it grows, (x, y, z); across: how hard that draws across itself, for 1 along: 2.5 the cracks go with the grain, .4 across it.
+        pull: how hard it is drawn, 1 as usual, more where the sun stood, 0 no layer. weak: 0 to 1 where cracks begin. starts: nails, knots, dents they begin at: meshes, or places (k, 3).
+        rough: how crooked. curl: how high rims lift, in thicknesses. lost: share of it that has fallen, first where plates are small and rub= (hands, feet, straps) is high.
+        thick pull weak rub: one number, one by point, or f((n, 3)), as grain may be f too. Where the mesh ends or turns sharply the layer ends."""
+        return _Crackle(self, thick, much, shrink, grain, across, pull, weak, starts, rough, curl, lost, rub, seed)
+
+    def touched(self, by=(), hand=.012, source=None):
+        """Where things touch this mesh, rub, drip and lie, to paint wear and dirt by: w = m.touched(by=[strap, rope]); o = w(maps["p"], maps["n"]): o.touch metres to the nearest of by=, other meshes where
+        they lie: pressed, rubbed, dirty beside it. o.hand 0 .. 1: where a ball of radius hand= comes, as it rolls over all of them: a finger .008, a palm .03, the ground .2; what it cannot reach keeps its paint and
+        its dirt. o.runs 0 .. 1: what comes down over it, rain, or with source= (places, or meshes: nails) what runs from there; o.lies: where that stays, Z up."""
+        return _Touched(self, by, hand, source)
+
     def to_rim(self):
         """How far each point of an open sheet lies from its edge, (n,) metres: to raise a lip along it, rub it pale, break it. Points that lie in one place are to be one."""
         lines = self.right()._rims()
@@ -2304,7 +2320,7 @@ class Mesh:
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open, by what stands within 10 cm, of a large thing within a twentieth of it ("ao=1": 1 m). What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         if high is not None and not isinstance(high, Mesh) or isinstance(size, Mesh):
-            raise Wrong(f"bake: high is {type(high).__name__}, and it is one mesh" + (", with the size after it" if isinstance(size, Mesh) else ""), "low.bake(high, 2048), and of several low.bake(a + b, 2048)")
+            raise Wrong(f"bake: high is {type(high).__name__}, and it is one Mesh" + (", with the size after it" if isinstance(size, Mesh) else ""), "low.bake(high, 2048), and of several low.bake(a + b, 2048)")
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
         if high is not None and any(x.split("=")[0] == "normal" for x in want):
@@ -4538,7 +4554,7 @@ def _less_held():
 
 
 # ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads
-_SUMS = 6                   # what sums_is() answers when both sides mean the same
+_SUMS = 7                   # what sums_is() answers when both sides mean the same
 
 
 class _At(ctypes.Structure):
@@ -4561,9 +4577,9 @@ def _sums():
             raise Wrong(f"{no}Python could not load them ({e})", "XDG_CACHE_HOME in a folder that programs may run from") from None
         if not same:
             raise Wrong(no + "relay_art.py is of another day than the program", "relay-art door relay_art.py writes it anew")
-        for name in ("noise", "cells", "strokes", "outline", "balls", "melt", "relief", "through", "skin", "evened", "within", "nearest"):
+        for name in ("noise", "cells", "strokes", "outline", "balls", "melt", "relief", "through", "skin", "evened", "within", "nearest", "cracks"):
             getattr(of, "sums_" + name).restype = ctypes.c_int64
-        of.sums_room.restype = of.sums_tree_room.restype = ctypes.c_size_t
+        of.sums_room.restype = of.sums_tree_room.restype = of.sums_cracks_room.restype = ctypes.c_size_t
         of.sums_tree.restype = None
         _said["sums"] = of, a["threads"]
     of, threads = _said["sums"]
@@ -4695,7 +4711,7 @@ def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
 
 
 def cells(p, size=1, seed=0, jitter=1):
-    """Cells round strewn points, for cracks, scales, pits, flakes: near, next, which. near, next: how far the nearest point and the second are, in sizes of a cell and
+    """Cells round strewn points, for scales, pits, pores (cracks are no net: m.crackle): near, next, which. near, next: how far the nearest point and the second are, in sizes of a cell and
     not in metres as strokes() has it: near * size is metres (next - near is 0 on the line between two cells); which: a float 0 .. 1 by dice, one all over a cell, to tell cells apart by: no index. size: metres, or one a column; jitter: 0 for an even grid."""
     p = _places("cells", p)
     given, size, seed = size, _sizes("cells", size, p), _seed("cells", seed)
@@ -4923,6 +4939,346 @@ class _Near:
 
     def __call__(self, p):
         return _summed("carve", p, [np.int32], lambda of, at, room, o: of.sums_nearest(at, _c(self.tree), ctypes.c_size_t(self.n), o, None), wide=(3,))[0]
+
+
+def _strewn(a, b, c, area, n, dice):
+    """n places all over triangles with corners a, b, c, evenly: (places, which triangle, how much of each corner)."""
+    i = np.minimum(np.searchsorted(np.cumsum(area), (np.arange(n) + dice.random(n)) * (area.sum() / n)), len(area) - 1)
+    s = dice.random((n, 2))
+    s[s.sum(1) > 1] = 1 - s[s.sum(1) > 1]
+    s = np.c_[1 - s.sum(1), s]
+    return a[i] * s[:, :1] + b[i] * s[:, 1:2] + c[i] * s[:, 2:], i, s
+
+
+class _Touched:
+    """Where things touch, rub, drip and lie on a mesh, as m.touched() works it out. w(p, n), of places and the way out of the skin there, maps["p"] and maps["n"] of a bake, gives by place:
+    touch metres to the nearest of by=, hand 0 where no finger comes .. 1 where it rubs, runs 0 .. 1 how much water comes down over it, lies 0 .. 1 where that stays."""
+    def __init__(self, m, by, hand, source):
+        by = [by] if isinstance(by, Mesh) else list(by)
+        for x in by:
+            if not isinstance(x, Mesh):
+                raise Wrong(f"touched: by is the other meshes, where they lie, and one of them is {type(x).__name__}")
+            x.right()
+        m.right()
+        size = float(np.linalg.norm(np.ptp(_f64(m.v), axis=0)))
+        if np.ndim(hand) or not isinstance(hand, (int, float, np.number)) or not 0 < hand < size:
+            raise Wrong(f"touched: hand is {hand!r}, and it is the radius of what rubs, metres, less than the mesh is long: a finger .008, a palm .03, the ground .2")
+        self.hand = float(hand)
+        dice = np.random.default_rng(1)
+
+        def points(ms, most):
+            """Places on them, no farther apart than they say: (places, ways out, how far apart)."""
+            v, f = np.concatenate([_f64(x.v) for x in ms]), np.concatenate([np.asarray(x.f, np.int64) + k for x, k in zip(ms, np.cumsum([0] + [len(x.v) for x in ms]))])
+            a, b, c = (v[f[:, k]] for k in range(3))
+            n = np.cross(b - a, c - a)
+            area = np.linalg.norm(n, axis=1) / 2
+            if not area.sum() > 0:
+                raise Wrong("touched: a mesh of it has no skin: every triangle is without area")
+            step = max(float(np.sqrt(area.sum() / 1.5e6)), most)
+            p, i, _ = _strewn(a, b, c, area, int(np.ceil(area.sum() / step ** 2)) + 16, dice)
+            return p, n[i] / (2 * area[i])[:, None], step
+        self.by = None
+        if by:
+            x, w, step = points(by, size * 4e-4)
+            few = max(1, min(64, len(x) // 2000))                   # far off every 64th will do, and is found far sooner
+            self.by = [(x[::few], w[::few], step * few ** .5), (x, w, step)]
+            self.by = [(_Near(x), x, w, step) for x, w, step in self.by]
+        x = points([m, *by], self.hand * .15)[0]
+        self.all = _Near(x), x
+        # Water: the skin in small cells, each giving what it has to the steepest way down.
+        p, n, _ = points([m], size * 5e-4)
+        h = self.cell = max(float(np.sqrt(len(p) * _ ** 2 / 2.5e5)), 2.2 * _)
+        k = np.floor(p / h).astype(np.int64)
+        k -= k.min(0) - 2
+        wide = k.max(0) + 3
+        key = (k[:, 0] * wide[1] + k[:, 1]) * wide[2] + k[:, 2]
+        key, to, many = np.unique(key, return_inverse=True, return_counts=True)
+        to = to.reshape(-1)
+        mid = np.stack([np.bincount(to, p[:, j]) for j in range(3)], 1) / many[:, None]
+        way = np.stack([np.bincount(to, n[:, j]) for j in range(3)], 1) / many[:, None]
+        here, beside = np.arange(len(key)), []
+        for x, y, z in np.ndindex(3, 3, 3):
+            o = key + ((x - 1) * wide[1] + y - 1) * wide[2] + z - 1
+            j = np.minimum(np.searchsorted(key, o), len(key) - 1)
+            off = mid - mid[j]
+            same = (key[j] == o) & ((way * way[j]).sum(1) > -.2)
+            ok = same & (off[:, 2] > 1e-9)
+            beside.append((j, same, np.where(ok, off[:, 2] / np.maximum(np.linalg.norm(off, axis=1), 1e-12), 0).astype(np.float32)))
+        if source is None:
+            much = np.clip(way[:, 2], 0, 1) + .02
+        else:
+            q = [source] if isinstance(source, (Mesh, np.ndarray)) or np.ndim(source[0]) == 1 else list(source)
+            q = np.concatenate([_f64(x.v if isinstance(x, Mesh) else x).reshape(-1, 3) for x in q])
+            much = (np.linalg.norm(mid - q[_Near(q)(mid)], axis=1) < 1.5 * h).astype(np.float64)
+            if not much.any():
+                raise Wrong("touched: no place of source= lies on the mesh", "metres, where the mesh lies")
+        # Ten rains, each finding its way a little otherwise, for no drop runs as the last did; in each what a place has goes twice as far at each turn, and stays where its way ends.
+        runs, lies, flat = 0, 0, way[:, 2] > -.1
+        for rain in range(10):
+            stray, down, steep = np.random.default_rng(rain).random(len(key), np.float32) * .5, here, np.full(len(key), 1e-3, np.float32)
+            for j, _, s in beside:
+                s = s + stray[j] * s
+                down, steep = np.where(s > steep, j, down), np.maximum(s, steep)
+            end = down == here
+            had, to = np.append(much, 0.), np.append(np.where(end, len(key), down), len(key))
+            while (to < len(key)).any():
+                had = had + np.bincount(to, had, len(had))
+                had[-1] = 0
+                to = to[to]
+            runs, lies = runs + had[:-1] / 10, lies + had[:-1] * (end & flat) / 10
+
+        def spread(x, times):
+            for _ in range(times):
+                x = sum(x[j] * same for j, same, _ in beside) / many
+            return x
+        many = sum(same for _, same, _ in beside)
+        runs, lies = spread(runs, 1), spread(lies, 8) * 8 * np.clip(way[:, 2] + .3, 0, 1)     # what stays stands wider than one cell
+        top = max(np.log1p(np.percentile(runs[runs > 0], 99)), 1e-9)
+        self._mid, self._runs, self._lies = _Near(mid), *(np.clip(np.log1p(x) / top, 0, 1).astype(np.float32) for x in (runs, lies))
+
+    def __call__(self, p, n):
+        p = _places("touched", p)
+        n = _numbers("touched", "n", n, np.float32)
+        if not p.ndim or p.shape[-1] != 3 or n.shape != p.shape:
+            raise Wrong(f"touched: p is {p.shape} and n {n.shape}: places (.., 3), and the way out of the skin at each")
+        o = _Cracked()
+        o.touch = np.full(p.shape[:-1], np.inf, np.float32)
+        if self.by:
+            def far(which, p):
+                near, x, w, step = which
+                i = near(p)
+                q = p - x[i]
+                out, far = np.abs((q * w[i]).sum(-1)), np.linalg.norm(q, axis=-1)
+                return np.where(far * far - out * out < 2 * step * step, out, far).astype(np.float32)
+            o.touch = far(self.by[0], p)
+            near = o.touch < 6 * self.by[0][3]
+            o.touch[near] = far(self.by[1], p[near])
+        near, x = self.all
+        c = (p + n * self.hand).astype(np.float64)
+        o.hand = np.clip((np.linalg.norm(c - x[near(c)], axis=-1) / self.hand - .6) / .38, 0, 1).astype(np.float32)
+        runs, lies = np.zeros(p.shape[:-1], np.float32), np.zeros(p.shape[:-1], np.float32)
+        for k in range(4):                                          # between the cells' middles by turns, so that no cell shows
+            j = self._mid((p + self.cell * .45 * np.stack([noise(p, self.cell * 1.5, 1, seed=k * 3 + a) for a in range(3)], -1)).astype(p.dtype))
+            runs, lies = runs + self._runs[j] / 4, lies + self._lies[j] / 4
+        o.runs, o.lies = runs, lies
+        return o
+
+
+class _CracksAt(ctypes.Structure):
+    _fields_ = [("bit", ctypes.c_void_p), ("much", ctypes.c_void_p), ("bits", ctypes.c_size_t), ("site", ctypes.c_void_p), ("sites", ctypes.c_size_t), ("deep", ctypes.c_double), ("apart", ctypes.c_double)]
+
+
+class _Cracked:
+    """What a place has of a crackle(): see _Crackle."""
+    def __init__(self, **a):
+        self.__dict__.update(a)
+
+    def __repr__(self):
+        return "crackle at places: " + " ".join(self.__dict__)
+
+
+class _Crackle:
+    """Cracks of a layer, as m.crackle() works them out. c(p, n), of places p (.., 3) and the way out of the skin there, maps["p"] and maps["n"] of a bake, gives by place:
+    far metres to the nearest crack, wide metres of it, age 1 the first .. 0 the last, line 0 .. 1 how much of the pixel it takes (pixel= metres, by itself from p), plate a number of the piece it lies in,
+    dice 0 .. 1 by plate, lift metres its rim stands up, lost True where the piece has fallen. c.lines: (k, 2, 3) all pieces of cracks, c.area: square metres by plate."""
+    def __init__(self, m, thick, much, shrink, grain, across, pull, weak, starts, rough, curl, lost, rub, seed):
+        for name, x, lo, hi in (("much", much, 0, 1), ("shrink", shrink, 0, 1), ("across", across, .05, 20), ("rough", rough, 0, 4), ("curl", curl, 0, 20), ("lost", lost, 0, 1)):
+            if np.ndim(x) or not isinstance(x, (int, float, np.number)) or not lo <= x <= hi:
+                raise Wrong(f"crackle: {name} is {x!r}, and it is one number, {lo} to {hi}")
+        m.right()
+        v, f = _f64(m.v), np.asarray(m.f, np.int64)
+        size = float(np.linalg.norm(np.ptp(v, axis=0)))
+        _, first, to = np.unique(np.round(v / max(size * 1e-7, 1e-12)), axis=0, return_index=True, return_inverse=True)
+        at, tri = v[first], to.reshape(-1)[f]
+        good = np.flatnonzero((tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2]))
+        a, b, c = (v[f[good, k]] for k in range(3))
+        area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+        dice = np.random.default_rng(int(_seed("crackle", seed).value))
+
+        def told(name, x, lo, hi, p, by, usual):
+            """What the maker says of one thing, at the sites."""
+            if x is None:
+                return np.full(len(p), usual, np.float32)
+            x = x(p) if callable(x) else x
+            x = _numbers("crackle", name, x)
+            if x.ndim == 1 and len(x) == len(v) != len(p):
+                x = (x[f[good[by[0]]]] * by[1]).sum(1)
+            if x.shape not in ((), (len(p),)):
+                raise Wrong(f"crackle: {name} is {x.shape}, and it is one number, one by point, ({len(v)},), or a function of places (n, 3) that gives (n,)")
+            if not (np.isfinite(x).all() and x.min(initial=lo) >= lo and x.max(initial=lo) <= hi):
+                raise Wrong(f"crackle: {name} is {x.min():.3g} to {x.max():.3g}, and it lies within {lo:g} to {hi:g}")
+            return np.broadcast_to(x, (len(p),)).astype(np.float32)
+
+        def strewn(n):
+            p, i, s = _strewn(a, b, c, area, n, dice)
+            return p, (i, s)
+        if not len(good) or not area.sum() > 0:
+            raise Wrong("crackle: the mesh has no skin: every triangle is without area")
+        p, by = strewn(4096)
+        t = told("thick", thick, 1e-7, 1e3, p, by, 0)
+        _fits("crackle: thick", t, size, "the mesh")
+        thin = float(t.min()) * 2.5                                 # a crack takes the pull away over some two and a half thicknesses
+        n = 3 * area.sum() / thin ** 2
+        if n > 1.2e7:
+            raise Wrong(f"crackle: a layer {t.min():.2g} m thick on {area.sum():.3g} square metres has over {n / 12 / 1e6:.2g} million plates", "thicker, for plates a few pixels wide at least; or only what has it and is seen near: m['Paint'].crackle(..), m[mask]")
+        p, by = strewn(max(int(np.ceil(n)), 16))
+        t = np.maximum(told("thick", thick, 1e-7, 1e3, p, by, 0), t.min())
+        if t.max() > t.min():
+            on = dice.random(len(p)) < (t.min() / t) ** 2
+            p, by, t = p[on], (by[0][on], by[1][on]), t[on]
+        deep = 2.5 * t
+        each = area.sum() / n * (t / t.min()) ** 2 if t.max() > t.min() else np.full(len(p), area.sum() / len(p))
+        u = np.maximum(told("pull", pull, 0, 100, p, by, 1), 0)
+        w = told("weak", weak, 0, 1, p, by, 0)
+        if grain is not None:
+            g = grain(p) if callable(grain) else grain
+            g = _numbers("crackle", "grain", g)
+            if g.shape not in ((3,), (len(p), 3)) or not np.isfinite(g).all():
+                raise Wrong(f"crackle: grain is {g.shape}, and it is a way, (x, y, z), or a function of places (n, 3) that gives one each, (n, 3)")
+            grain = np.broadcast_to(g, (len(p), 3)).astype(np.float32)
+        starts = [starts] if isinstance(starts, Mesh) or isinstance(starts, np.ndarray) else list(starts)
+        if starts and not isinstance(starts[0], (Mesh, np.ndarray)) and np.ndim(starts[0]) == 1:
+            starts = [np.asarray(starts)]
+        for x in starts:
+            x = _f64(x.v if isinstance(x, Mesh) else x)
+            if x.ndim != 2 or x.shape[1] != 3 or not len(x) or not np.isfinite(x).all():
+                raise Wrong(f"crackle: starts is meshes, or places (k, 3), not {x.shape}")
+            i = _Near(x)(p)
+            w = np.maximum(w, np.clip(1.6 - np.linalg.norm(p - x[i], axis=1) / deep, 0, 1))
+        # No layer is as thick, nor as good, everywhere: where it is not, it goes first.
+        u = u * np.exp(.16 * noise(p, float(np.median(deep)) * 12, 2, seed=seed + 11))
+        bear = (.8 + .45 * dice.random(len(p))) * (1 - .55 * w)
+        self.end = .95 + 2.2 * much
+        d = {"at": p.astype(np.float32), "tri": good[by[0]].astype(np.uint32), "pull": u.astype(np.float32), "bear": bear.astype(np.float32), "deep": deep.astype(np.float32)}
+        if grain is not None:
+            d["grain"] = grain
+        o = _job("cracks", [{"v": at.astype(np.float32), "f": self._whole(tri)}, d], across=float(across), far=self.end, rough=float(rough), sharp=.64, seed=int(seed) & 0xffffffff)
+        x, of, meets, plate = (o["arrays"][k] for k in ("bits", "of", "meets", "plate"))
+        self._bit, self._site, self._plate = np.ascontiguousarray(x[:, :9]), d["at"], plate.reshape(-1).astype(np.int64)
+        self._plate[self._plate == 0xffffffff] = -1
+        self.deep, self._apart, self.plates, self.cracks, self._seed = float(np.median(deep)), 1.5 * float(deep.max()), int(o["plates"]), int(o["cracks"]), seed
+        born = x[:, 9]
+        self._age = np.clip((self.end - born) / max(self.end - .75, 1e-6), 0, 1).astype(np.float32)
+        near = _Near(p)((x[:, :3] + x[:, 3:6]) / 2) if len(x) else np.zeros(0, np.int64)
+        self._deep = deep[near].astype(np.float32)
+        self._wide = (2.6 * shrink * self._deep * x[:, 10] * (.3 + .7 * self._age)).astype(np.float32)
+        self._side, self._of, self._round = of[:, 1:].astype(np.int64), of[:, 0].astype(np.int64), None
+        self._side[self._side == 0xffffffff] = -1
+        on = self._plate >= 0
+        self.area = np.maximum(np.bincount(self._plate[on], each[on], self.plates), float(each.min()) / 3)     # one so small that no place lies in it
+        self._dice = np.random.default_rng(int(seed) % 2 ** 32 + 5).random(self.plates + 1).astype(np.float32)
+        self.lines, self.curl, self.thick = x[:, :6].reshape(-1, 2, 3), curl, t
+        r = told("rub", rub, 0, 100, p, by, 0)
+        self._gone = np.zeros(self.plates + 1, bool)
+        self._meets = np.zeros((0, 3)), np.zeros(0)
+        if lost and self.plates:
+            # What falls: first the small, what is rubbed, what lies between old cracks, and beside what fell already.
+            whole = np.maximum(np.bincount(self._plate[on], None, self.plates), 1)
+            # Places of a plate: those that lie in it, and the cracks round it.
+            m_, x_ = np.repeat((self._bit[:, :3].astype(np.float64) + self._bit[:, 3:6]) / 2, 2, 0), self._side.reshape(-1)
+            m_, x_ = np.concatenate([p[on], m_[x_ >= 0]]), np.concatenate([self._plate[on], x_[x_ >= 0]])
+            self._mid = np.zeros((self.plates + 1, 3))
+            self._mid[:-1] = np.stack([np.bincount(x_, m_[:, k], self.plates) for k in range(3)], 1) / np.maximum(np.bincount(x_, None, self.plates), 1)[:, None]
+            mean = lambda y: np.bincount(self._plate[on], y[on], self.plates) / whole
+            old = sum(np.bincount(np.where(self._side[:, k] < 0, self.plates, self._side[:, k]), self._age, self.plates + 1) for k in (0, 1))[:-1] / np.maximum(sum(np.bincount(np.where(self._side[:, k] < 0, self.plates, self._side[:, k]), None, self.plates + 1) for k in (0, 1))[:-1], 1)
+            score = 1.1 * mean(noise(p, self.deep * 14, 3, seed=seed + 21)) + .5 * self._dice[:-1] + 2.2 * mean(r) + .5 * old - .22 * np.log(np.maximum(self.area, 1e-30) / max(np.median(self.area), 1e-30))
+            # A sheet that hardly cracked holds.
+            score = np.where(self.area > 40 * self.deep ** 2, -np.inf, score)
+            i = np.argsort(-score, kind="stable")
+            i = i[np.isfinite(score[i])]
+            left = lost * self.area.sum()
+            if len(meets):
+                q = np.random.default_rng(int(seed) % 2 ** 32 + 9).random(len(meets))
+                far = self.deep * .6 * q ** 2 * np.clip(.5 + r[_Near(p)(meets[:, :3])], 0, 1.3)
+                keep = q > 1 - min(.5, 1.5 * lost)
+                off = 2.8 * (far[keep] ** 2).sum()                  # square metres of corners
+                far *= min(1, (.5 * left / max(off, 1e-300)) ** .5)
+                left -= min(off, .5 * left)
+                self._meets = meets[keep, :3].astype(np.float64), far[keep]
+            self._gone[i[np.cumsum(self.area[i]) <= left]] = True
+
+    @staticmethod
+    def _whole(f):
+        return f.astype(np.uint32)
+
+    def _rounded(self):
+        """Each piece of a crack as four on a round way through its ends, as wide as it goes on: seen near the pieces were straight, and each of one width."""
+        if self._round is None:
+            a, b = self._bit[:, :3].astype(np.float64), self._bit[:, 3:6].astype(np.float64)
+            n, i = len(a), np.arange(len(a))
+            goes = np.append((a[1:] == b[:-1]).all(1) & (self._of[1:] == self._of[:-1]), False)        # the next one goes on from here
+            before, after, w, v = a * 2 - b, b * 2 - a, self._wide.copy(), self._wide.copy()
+            k = i[goes]
+            after[k], before[k + 1] = b[k + 1], a[k]
+            v[k] = w[k + 1] = (self._wide[k] + self._wide[k + 1]) / 2
+            # Both ways of a crack begin at one place.
+            first = np.searchsorted(self._of, self._of)
+            k = i[(i > 0) & (first < i) & ~np.append(False, goes[:-1])]
+            k = k[(a[k] == a[first[k]]).all(1)]
+            before[k], before[first[k]] = b[first[k]], b[k]
+            w[k] = w[first[k]] = (self._wide[k] + self._wide[first[k]]) / 2
+            unit = lambda x: x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-300)
+            long_ = np.linalg.norm(b - a, axis=1, keepdims=True)
+            s, e = unit(b - before) * long_, unit(after - a) * long_
+            at = lambda t: (2 * t ** 3 - 3 * t ** 2 + 1) * a + (t ** 3 - 2 * t ** 2 + t) * s + (3 * t ** 2 - 2 * t ** 3) * b + (t ** 3 - t ** 2) * e
+            p = np.stack([at(t / 4) for t in range(5)], 1)
+            bit = np.concatenate([p[:, :4], p[:, 1:], np.repeat(self._bit[:, None, 6:].astype(np.float64), 4, 1)], 2).reshape(-1, 9).astype(np.float32)
+            t = np.float32([.125, .375, .625, .875])
+            self._round = bit, (w[:, None] * (1 - t) + v[:, None] * t).reshape(-1)
+        return self._round
+
+    def __repr__(self):
+        a = np.sort(self.area)
+        return f"crackle: {self.cracks} cracks, {self.plates} plates" + (f", half of them {np.sqrt(np.median(a)) * 1e3:.2g} mm wide or less" if len(a) else "")
+
+    def __call__(self, p, n=None, pixel=None):
+        p = _places("crackle", p)
+        if n is not None:
+            n = _numbers("crackle", "n", n, np.float32)
+            if n.shape != p.shape:
+                raise Wrong(f"crackle: n is {n.shape}, and p {p.shape}: one way for each place")
+            n = np.ascontiguousarray(n)
+        if pixel is None:
+            q = p.reshape(-1, 3)
+            i = np.linspace(0, max(len(q) - 2, 0), min(len(q), 8192)).astype(np.int64)
+            step = np.linalg.norm(q[np.minimum(i + 1, len(q) - 1)].astype(np.float64) - q[i], axis=1)
+            step = step[step > 0]
+            pixel = min(float(np.median(step)), self.deep) if len(step) else self.deep * .1
+            if len(q) > 4096 and self.deep * 2 < 3 * pixel:
+                print(f"relay_art: crackle: its plates are some {self.deep * 2 * 1e3:.2g} mm wide, and your pixels {pixel * 1e3:.2g} mm: that is noise and no cracks; a thicker layer, or finer pixels", file=sys.stderr)
+        near = len(self._bit) and self.deep * .4 > 5 * pixel
+        bit, wide = self._rounded() if near else (self._bit, self._wide)
+        age, side = (np.repeat(x, 4, 0) if near else x for x in (self._age, self._side))
+        bits = _CracksAt(bit.ctypes.data, age.ctypes.data, len(bit), self._site.ctypes.data, len(self._site), self.deep, self._apart)
+        room = np.empty(_sums()[0].sums_cracks_room(ctypes.c_size_t(len(bit)), ctypes.c_size_t(len(self._site))) // 4 + 1, np.uint32)
+        far, which, site, loose = _summed("crackle", p, [np.float32, np.int32, np.int32, np.float32], lambda of, at, _, *o: of.sums_cracks(at, _c(n), ctypes.byref(bits), _c(room), *o), wide=(3,))
+        del room
+        on = which >= 0
+        if len(bit):
+            i = np.where(on, which >> 1, 0)
+            wide, age, plate = np.where(on, wide[i], 0).astype(np.float32), np.where(on, age[i], 0).astype(np.float32), np.where(on, side[i, which & 1], -1)
+        else:
+            wide, age, plate = (np.zeros(far.shape, k) for k in (np.float32, np.float32, np.int64))
+            plate[...] = -1
+        off = ~on & (site >= 0)
+        plate[off] = self._plate[site[off]]
+        line = np.clip(np.minimum(far + pixel / 2, wide / 2) - np.maximum(far - pixel / 2, -wide / 2), 0, None) / pixel
+        dice = np.where(plate >= 0, self._dice[plate], .5).astype(np.float32)
+        # A rim lifts where it is free, most where cracks meet; a small plate by less, for it has let go of less.
+        size = np.sqrt(np.append(self.area, 0))[plate]
+        lift = (self.curl * self.deep / 2.5 * (.4 + 1.2 * dice) * np.minimum(size / self.deep, 1.2) * (loose := loose ** 1.5) / (.8 + .2 * loose)).astype(np.float32)
+        lost = self._gone[plate]
+        if len(self._meets[0]):
+            x, r = self._meets
+            i = _Near(x)(p)
+            q = p - x[i]
+            # A corner breaks off across, towards the middle of its plate; one plate in two.
+            way = self._mid[plate] - x[i]
+            way /= np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-12)
+            lost |= ((q * way).sum(-1) < r[i] * (1 + .3 * noise(p, self.deep * .4, 2, seed=self._seed + 31))) & (np.linalg.norm(q, axis=-1) < 2.5 * r[i]) & on & ((dice * 97 + i * .618) % 1 < .5)
+        lift[lost] = 0
+        line[lost] = 0
+        return _Cracked(far=far, wide=wide, age=age, line=line.astype(np.float32), plate=plate.astype(np.int32), dice=dice, lift=lift, lost=lost)
 
 
 class _OnMesh:
