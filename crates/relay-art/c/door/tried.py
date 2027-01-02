@@ -2,6 +2,7 @@
 import atexit
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
@@ -175,6 +176,47 @@ def long_ones(m):
 (first_, n1), (last_, n3) = (long_ones(x) for x in cat_.far([.5, .05]))
 told("whiskers are there at the first switch", len(first_) == len(whiskers_) and min(first_) > .062 and n1 < .5 * sum(len(w.f) for w in whiskers_), f"{len(first_)} of {len(whiskers_)}, the shortest {min(first_, default=0):.3f} m, {n1} triangles")
 told("and some of them far off", len(last_) >= 6 and min(last_) > .055, f"{len(last_)}, the shortest {min(last_, default=0):.3f} m")
+# Each is round, and shaded so; none has a side that is lit as if it looked elsewhere.
+def askew(m, name):
+    o_ = m.mat == m.mats.index(name)
+    t = m.v[m.f[o_]].astype(float)
+    w = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    return float(np.einsum("nkj,nj->nk", m.n[o_], w / np.maximum(np.linalg.norm(w, axis=1), 1e-20)[:, None]).min())
+faced = askew(cat_.normals(sharp=5).far([.5])[0], "Whisker")
+told("a whisker of few sides is shaded as a round one", faced > .3, f"{faced:.2f}")
+# Hairs that lie in a bow, a few far from one another: as many as there is skin to show, and where they were.
+def bow(x, wide=.00004):
+    a_ = np.linspace(-1.2, 1.2, 13)
+    mid = np.stack([np.full(13, x), .03 * np.sin(a_), .076 + .03 * np.cos(a_)], 1)
+    m = ra.Mesh(np.float32(np.stack([mid - (wide, 0, 0), mid + (wide, 0, 0)], 1).reshape(-1, 3)), [q for i in range(12) for q in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))], mat="Hair")
+    m.uv = np.tile(np.float32([.5, .5]), (len(m.f), 3, 1))
+    return m
+ball_ = ball(90, (.1, .1, .1), mat="Skin")
+bowed = ball_.copy()
+for x in np.linspace(-.03, .03, 120):
+    bowed = bowed + bow(x)
+high = [float(np.linalg.norm(x.v[x.f[x.mat == x.mats.index("Hair")]], axis=-1).max()) for x in bowed.far([.5, .2, .05])]
+told("a hair in a bow stays where it lay", max(high) < .112, f"{max(high):.4f} m from the middle, near .1101")
+# A wet eye is round where its glint is seen, though it is small; what is dull is not.
+eye_ = {n: ball(40, (.003, .003, .003), (0, -.1, .03), mat=n) for n in ("Wet", "Dull")}
+rough_ = ball(160, (.1, .1, .1), mat="Skin")
+rough_.v = np.float32(rough_.v * (1 + .01 * np.sin(rough_.v * 400).prod(1))[:, None])
+def eyed(n):
+    m = rough_ + eye_[n]
+    m.looks = {"Skin": {"rough": .6}, "Wet": {"rough": .02, "glass": .9}, "Dull": {"rough": .6}}
+    x, = m.far([.1])
+    return int((x.mat == x.mats.index(n)).sum())
+told("a wet eye keeps what its glint needs", eyed("Wet") > 185 and eyed("Dull") < 170, f"{eyed('Wet')} triangles, a dull one {eyed('Dull')}")
+# Horns that stand out of a coat do so far off: the wool under it is not drawn up over them.
+wool_ = ball(60, (.102, .102, .102), mat="Fur")
+wool_.uv = np.float32(np.random.default_rng(3).random((len(wool_.f), 1, 2)) * .9 + [[[0, 0], [.03, 0], [0, .03]]])      # each triangle on its own scrap of the hair's picture
+ways_ = np.array(list(itertools.product((-1, .2, 1), repeat=3)))
+ways_ /= np.linalg.norm(ways_, axis=1)[:, None]
+horned = ball(150, (.1, .1, .1), mat="Skin")
+horned.v = np.float32(horned.v * (1 + .4 * np.exp(-(np.arccos(np.clip(horned.v @ ways_.T / .1, -1, 1)) / .07) ** 2).sum(1))[:, None])
+horned = horned + ball_.strands("fur", length=.001, tris=8000) + wool_
+high = [float(np.linalg.norm(x.v[x.f[x.mat == x.mats.index("Fur")]], axis=-1).max()) for x in [horned] + horned.far([.5, .2, .05])]
+told("a horn stands out of the wool as it did", max(high[1:]) < high[0] + .01, " ".join(f"{x:.4f}" for x in high))
 raw = [open(f, "rb").read() for f in files]
 told("its far files have the shape", all(b'"smile"' in x for x in raw))
 s_ = a.carried(smile)

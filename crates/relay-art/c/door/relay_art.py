@@ -2597,7 +2597,12 @@ class Mesh:
     def far(self, tris=(.5, .2, .05), sharp=50):
         """Sparser versions for far away, on the same uv: a list, by share or number of triangles. A closed skin stays closed; of fur and leaves whole ones go and the
         rest are wider. Bones, shapes and colours come along, and by carried() of each what else you have by point."""
-        r = _job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp)
+        return self._far(tris, sharp, self.looks)
+
+    def _far(self, tris, sharp, looks):
+        # What mirrors, glass or as smooth as a wet eye, has to stay round.
+        wet = [i for i, n in enumerate(self.mats) if (x := looks.get(n)) and np.ndim(x.get("glass", 0)) + np.ndim(x.get("rough", 1)) == 0 and (x.get("glass") or x.get("rough", 1) <= .1)]
+        r = _job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp, wet=wet)
         o, at, told = self._several(r, self.mats), 0, _shown({k: r[k] for k in ("wrong",) if k in r})
         for m in o:
             # Each point has what the place of this one has that it is on: colours, bones, and by carried() whatever else.
@@ -2935,7 +2940,7 @@ class Mesh:
                 done.append(f"{stem}_Hides.png")
                 _png(_real(done[-1]), np.repeat(_hides(hides.of, hides.hidden)[..., None], 3, 2))
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
-        for i, m in enumerate(self.far(far) if own else far or []):
+        for i, m in enumerate(self._far(far, 50, mats) if own else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
             for n, x in plain.items():
