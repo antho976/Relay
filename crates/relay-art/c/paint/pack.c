@@ -3,6 +3,9 @@
 #include "paint/uv.h"
 #include <float.h>
 #include <stdatomic.h>
+#ifdef __SSE2__
+#include <immintrin.h>
+#endif
 #include "base/sort.h"
 
 enum { CELLS = 1024, COARSE = 512, CROWD = 1400, WORDS = CELLS / 64, TRIES = 8, AGAINS = 4, AGAINS_FEW = 12, HOLDS = 16, FEW = 40 };
@@ -137,7 +140,31 @@ static inline void row_down(const Wide *r, size_t by, Wide *to) {
     words_down(r, w + 1, &high);
     *to = low >> b | high << (64 - b);
 }
-static inline bool row_none(const Row *r) { uint64_t any = 0; for (int i = 0; i < WORDS; i++) any |= r->w[i]; return !any; }
+static inline bool wide_none(const Wide *r) {
+#ifdef __AVX512F__
+    __m512i h[2];
+    memcpy(h, r, sizeof h);
+    h[0] = _mm512_or_si512(h[0], h[1]);
+    return !_mm512_test_epi64_mask(h[0], h[0]);
+#else
+    uint64_t any = 0;
+    for (int i = 0; i < WORDS; i++) any |= (*r)[i];
+    return !any;
+#endif
+}
+/// Which of the first rows of a piece needs a longer free run than there is, any of them; `h` for none.
+static inline size_t too_long(const uint16_t *need, const uint16_t *free, size_t h) {
+    size_t r = 0;
+#ifdef __SSE2__
+    for (; r + 8 <= h; r += 8) {
+        const __m128i over = _mm_subs_epu16(_mm_loadu_si128((const __m128i *)(const void *)(need + r)), _mm_loadu_si128((const __m128i *)(const void *)(free + r)));
+        const unsigned none = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(over, _mm_setzero_si128()));
+        if (none != 0xffffu) return r + (size_t)__builtin_ctz(~none) / 2;
+    }
+#endif
+    for (; r < h; r++) if (need[r] > free[r]) return r;
+    return h;
+}
 
 static void mask_of(Mem *mem, Mask *m, const Shape *s, int quarter, float scale, size_t gap, size_t cells) {
     V2 t = QUARTER[quarter], half = quarter % 2 ? v2(s->size.c[1], s->size.c[0]) : s->size;
@@ -197,8 +224,25 @@ static void mask_of(Mem *mem, Mask *m, const Shape *s, int quarter, float scale,
     for (size_t r = 0; r < h; r++) like = (like ^ m->from.p[r]) * 0x9e3779b97f4a7c15u;
     m->like = like;
 }
+/// Each row of the square with every filled cell drawn out as long as 1, 2, 4 .. cells, made when it is first asked for: a run of any length is two of them, one over
+/// the other. What was put in the square takes its rows' away. Every place down a piece is tried at asks for the same rows again.
+enum { LONGS = 11 };
+typedef struct { Row at[CELLS][LONGS]; uint16_t has[CELLS]; } Drawn;            // Rows, for the memory of a call is not laid out for a Wide
+static inline void drawn(Drawn *d, const Row *square, size_t y, unsigned k, Wide *to) {
+    Row *of = SPOT(d->at, y);
+    if (!d->has[y]) of[0] = square[y], d->has[y] = 1;
+    unsigned i = (unsigned)__builtin_popcount(d->has[y]);
+    memcpy(to, &SPOT(d->at[y], i > k ? k : i - 1), sizeof *to);
+    for (; i <= k; i++) {
+        Wide s;
+        row_down(to, (size_t)1 << (i - 1), &s);
+        *to |= s;
+        memcpy(&SPOT(d->at[y], i), to, sizeof *to);
+        d->has[y] |= (uint16_t)(1u << i);
+    }
+}
 /// The lowest place it fits, from the row `from` on, then the leftmost. `free`: the longest free run of each row of the square.
-static bool mask_find(const Mask *m, const Row *square, const uint16_t *free, size_t cells, size_t from, size_t under, size_t *at_x, size_t *at_y) {
+static bool mask_find(const Mask *m, const Row *square, Drawn *longs, const uint16_t *free, size_t cells, size_t from, size_t under, size_t *at_x, size_t *at_y) {
     Row all = {0};
     set_cells(&all, 0, cells - m->w);
     size_t last = SIZE_MAX, end = cells - m->h, below = under > m->h ? under - m->h : 0;
@@ -206,34 +250,28 @@ static bool mask_find(const Mask *m, const Row *square, const uint16_t *free, si
     for (size_t y = from; y <= end; y++) {
         // The row that said no the last time is asked first.
         if (last < m->h && m->need.p[last] > free[y + last]) continue;
-        bool full = false;
-        for (size_t r = 0; r < m->h && !full; r++) if (m->need.p[r] > free[y + r]) { full = true; last = r; }
-        if (full) continue;
-        Row left = all;
+        const size_t no = too_long(m->need.p, free + y, m->h);
+        if (no < m->h) { last = no; continue; }
         Wide open;
         memcpy(&open, &all, sizeof open);
         for (size_t o = 0; o < m->h; o++) {
             const size_t r = m->first.p[o];
-            const Row *row = &square[y + r];
-            if (row_none(row)) continue;
-            Wide it;
-            memcpy(&it, row, sizeof it);
+            if (free[y + r] == cells) continue;                // nothing lies in it
             for (uint32_t i = m->from.p[r]; i < m->from.p[r + 1]; i++) {
-                // The row with every filled cell drawn out as long as the run, by doubling.
-                size_t a = m->wide.p[i].a, along = (size_t)m->wide.p[i].b - a + 1, had = 1;
-                Wide d = it, s;
-                while (had < along) {
-                    const size_t by = had < along - had ? had : along - had;
-                    row_down(&d, by, &s);
-                    d |= s;
-                    had += by;
-                }
+                const size_t a = m->wide.p[i].a, along = (size_t)m->wide.p[i].b - a + 1;
+                const unsigned k = 63u - (unsigned)__builtin_clzll(along);
+                const size_t rest = along - ((size_t)1 << k);
+                Wide d, s;
+                drawn(longs, square, y + r, k, &d);
                 row_down(&d, a, &s);
                 open &= ~s;
+                if (rest) { row_down(&d, a + rest, &s); open &= ~s; }
             }
-            memcpy(&left, &open, sizeof left);
-            if (row_none(&left)) break;
+            if (wide_none(&open)) break;
         }
+        if (wide_none(&open)) continue;
+        Row left;
+        memcpy(&left, &open, sizeof left);
         for (size_t k = 0; k < WORDS; k++) if (left.w[k]) { *at_x = k * 64 + (size_t)__builtin_ctzll(left.w[k]); *at_y = y; return true; }
     }
     return false;
@@ -246,7 +284,7 @@ typedef struct { uint64_t like; size_t from; } Known;
 typedef struct { Row square[CELLS]; uint16_t free[CELLS]; } Square;
 /// `masks`: four of each piece, made when they are first asked for. `held`: the square as it was when `after` pieces lay in it, now and then: what is put
 /// in another order from there on begins there.
-typedef struct { Square now, held[HOLDS]; size_t after[HOLDS], holds; Masks masks; Known known[1024]; } Table;
+typedef struct { Square now, held[HOLDS]; size_t after[HOLDS], holds; Masks masks; Known known[1024]; Drawn longs; } Table;
 LIST(Table, Tables);
 /// Every piece put at this scale (cells a metre); false when one does not fit. `same`: so many of them are as they were the last time.
 static bool at_scale(Mem *mem, Table *t, Shapes shapes, Ids order, float scale, size_t gap, size_t cells, const atomic_int *first, int mine, size_t same, SpotList out, size_t *failed) {
@@ -260,6 +298,7 @@ static bool at_scale(Mem *mem, Table *t, Shapes shapes, Ids order, float scale, 
         for (size_t i = 0; i < cells; i++) SPOT(t->now.free, i) = (uint16_t)cells;
     }
     memset(t->known, 0, sizeof t->known);
+    memset(t->longs.has, 0, sizeof t->longs.has);
     for (size_t o = begin; o < order.n; o++) {
         if (t->holds < HOLDS && o > begin && o == begin + begin / 2 + 1) {
             t->held[t->holds] = t->now;
@@ -280,7 +319,7 @@ static bool at_scale(Mem *mem, Table *t, Shapes shapes, Ids order, float scale, 
             if (q_best >= 0 && top < m->h) continue;
             Known *k = &SPOT(t->known, like >> 54);
             const size_t from = k->like == like ? k->from : 0, below = q_best < 0 ? cells : (top - m->h) / 2 + 1 + m->h;
-            const bool is = mask_find(m, t->now.square, t->now.free, cells, from, below, &x, &y);
+            const bool is = mask_find(m, t->now.square, &t->longs, t->now.free, cells, from, below, &x, &y);
             *k = (Known){like, is ? y : below > m->h ? below - m->h + 1 : from};
             if (!is) continue;
             // Its middle as low as can be.
@@ -293,6 +332,7 @@ static bool at_scale(Mem *mem, Table *t, Shapes shapes, Ids order, float scale, 
         for (size_t r = 0; r < m->h; r++) {
             Row *to = &SPOT(t->now.square, by + r);
             for (size_t k = WORDS; k-- > w;) to->w[k] |= m->own.p[r].w[k - w] << b | (b && k > w ? m->own.p[r].w[k - w - 1] >> (64 - b) : 0);
+            SPOT(t->longs.has, by + r) = 0;
             t->now.free[by + r] = open_run(to, cells);
         }
         AT(out, i) = (Spots){q_best, v2((float)bx + m->middle.c[0], (float)by + m->middle.c[1])};
