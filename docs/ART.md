@@ -490,7 +490,7 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   default lit materials and these strips are not; relay-art's own pictures have the normals and no anisotropy either.
   A hair has two lights, a narrow white one off its face and a wider one that was inside it and has its colour; all of it white was a grey film over a brown coat. The file says
   both: what the plain face throws back has the hair's colour (`KHR_materials_specular`, `_ior`), and a thin coat over it is the white (`KHR_materials_clearcoat`). One number of the maker's
-  rules both, `rough`: groomed hair, to .55, has both whole (the smoother, the narrower); from there they fade and spread, and from .85 no white is left. Before, a dry coat of .8 kept the
+  rules both, `rough` (the smoother quarter of its picture: roots are rougher, and not seen to shine): groomed hair, to .55, has both whole (the smoother, the narrower); from there they fade and spread, and from .85 no white is left. Before, a dry coat of .8 kept the
   whole white one and shone along its back like frost. By the same hairs drawn one by one, black ones throw as much light back as brown: how dark a coat is does not come into it. `coat`,
   `coat_rough`, `ior` and `specular` in a strip's look rule over that (`coat=0`: no white). `M_Art_Fur` takes the same `rough` from the picture. Read again,
   neither is the maker's own gloss. What no viewer shows as it is: strips throw hard shadows on one another, and a .glb cannot say that one

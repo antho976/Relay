@@ -1034,9 +1034,9 @@ def _gleam(look, name):
         rough = _bytes(rough, f"{name}'s rough")
         rough = (rough[..., 0] if rough.ndim == 3 else rough)[::3, ::3] / 255.
         rough = rough[there] if rough.shape == there.shape and there.any() else rough
-    rough = float(np.mean(rough))
+    rough = float(np.percentile(rough, 25))            # its smoother quarter is what is seen to shine; roots, deep in the coat, are rougher
     sleek = min(max((.85 - rough) / .3, 0), 1)
-    own = {"coat": .25 * sleek, "coat_rough": .28 * min(rough / .42, 1) + 1.2 * max(rough - .55, 0), "ior": 1.9, "specular": .38 * (.4 + .6 * sleek)}
+    own = {"coat": .25 * sleek, "coat_rough": .28 * min(rough / .38, 1) + 1.2 * max(rough - .55, 0), "ior": 1.9, "specular": .38 * (.4 + .6 * sleek)}
     own = {k: round(float(own[k] if look.get(k) is None else look[k]), 4) for k in own}
     return own, _shade(own["specular"] * np.sqrt(c / max(c.max(), 1e-6)), 5)
 

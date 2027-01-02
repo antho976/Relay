@@ -1139,6 +1139,7 @@ def lit_(**said):
     return [c.get("clearcoatFactor", 0), c.get("clearcoatRoughnessFactor"), e.get("KHR_materials_ior", {}).get("ior"), e["KHR_materials_specular"]["specularFactor"]], ra.read("lit3.glb").looks["Mane"]
 grey_ = np.ones(mane_.looks["Mane"]["color"].shape[:2], np.float32)
 told("groomed hair shines as it did", np.allclose(lit_(rough=.5)[0], [.25, .28, 1.9, .38]), str(lit_(rough=.5)[0]))
+told("nor do rough roots under it make it dry", np.allclose(lit_(rough=np.where(np.arange(grey_.shape[1]) % 9 < 5, .9, .47).astype(np.float32) * grey_)[0], [.25, .28, 1.9, .38]), "")
 told("dry hair has next to no white light, and dusty none", lit_(rough=grey_ * .8)[0][0] < .06 and lit_(rough=.8)[0][1] > .5 and lit_(rough=.8)[0][3] < .25 and lit_(rough=.9)[0][0] == 0, str([lit_(rough=x)[0] for x in (.8, .9)]))
 told("and sleek hair a narrower one", lit_(rough=.25)[0][0] == .25 and lit_(rough=.25)[0][1] < .2, str(lit_(rough=.25)[0]))
 for said_ in ({"coat": 0}, {"coat": .6, "coat_rough": .1}, {"ior": 1.5}, {"specular": .1}, {"coat": 0, "ior": 1.45, "specular": .5, "rough": .7}):
