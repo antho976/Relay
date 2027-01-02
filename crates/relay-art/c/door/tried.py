@@ -1128,6 +1128,23 @@ told("read again neither is a lacquer", not {"coat", "ior", "sheen"} & set(ra.re
 ra.read("lit.glb").write("lit2.glb")
 again_ = open("lit2.glb", "rb").read()
 told("and written again it has both", next(m for m in json.loads(again_[20:20 + int.from_bytes(again_[12:16], "little")])["materials"] if m["name"] == "Mane")["extensions"] == two_, "")
+# One number rules how hair shines, and what the maker says of its light rules over that: a dry dark coat of rough .8 shone white like frost, and coat=0 was not heard.
+def lit_(**said):
+    x = mane_.copy()
+    x.looks = {"Mane": {**mane_.looks["Mane"], **said}}
+    x.write("lit3.glb")
+    b = open("lit3.glb", "rb").read()
+    e = next(m for m in json.loads(b[20:20 + int.from_bytes(b[12:16], "little")])["materials"] if m["name"] == "Mane")["extensions"]
+    c = e.get("KHR_materials_clearcoat", {})
+    return [c.get("clearcoatFactor", 0), c.get("clearcoatRoughnessFactor"), e.get("KHR_materials_ior", {}).get("ior"), e["KHR_materials_specular"]["specularFactor"]], ra.read("lit3.glb").looks["Mane"]
+grey_ = np.ones(mane_.looks["Mane"]["color"].shape[:2], np.float32)
+told("groomed hair shines as it did", np.allclose(lit_(rough=.5)[0], [.25, .28, 1.9, .38]), str(lit_(rough=.5)[0]))
+told("dry hair has next to no white light, and dusty none", lit_(rough=grey_ * .8)[0][0] < .06 and lit_(rough=.8)[0][1] > .5 and lit_(rough=.8)[0][3] < .25 and lit_(rough=.9)[0][0] == 0, str([lit_(rough=x)[0] for x in (.8, .9)]))
+told("and sleek hair a narrower one", lit_(rough=.25)[0][0] == .25 and lit_(rough=.25)[0][1] < .2, str(lit_(rough=.25)[0]))
+for said_ in ({"coat": 0}, {"coat": .6, "coat_rough": .1}, {"ior": 1.5}, {"specular": .1}, {"coat": 0, "ior": 1.45, "specular": .5, "rough": .7}):
+    got_, back_ = lit_(**said_)
+    told(f"what the maker says of its light is so, and read again still said: {said_}", all(abs(got_[["coat", "coat_rough", "ior", "specular"].index(k)] - x) < 1e-3 and abs(back_.get(k, 9) - x) < 1e-3 for k, x in said_.items() if k != "rough") and not {"coat", "coat_rough", "ior", "specular"} & set(back_) - set(said_), str((got_, {k: x for k, x in back_.items() if np.ndim(x) == 0})))
+told("by rough alone nothing more is said of it read again", not {"coat", "coat_rough", "ior", "specular", "sheen"} & set(lit_(rough=.7)[1]), str(list(lit_(rough=.7)[1])))
 # A bust that ends in a sharp edge, and a tail that hangs past it: what is nearest there looks anywhere, and the tail is not in it.
 cone_ = np.float32([[r * np.cos(a), r * np.sin(a), s * .02 * (1 - r / .1)] for s in (1, -1) for r in (1e-4, .03, .06, .09, .1) for a in np.arange(48) * np.pi / 24])
 ring_ = lambda b, i, j: [[b + j * 48 + i, b + (j + 1) * 48 + (i + 1) % 48, b + j * 48 + (i + 1) % 48], [b + j * 48 + i, b + (j + 1) * 48 + i, b + (j + 1) * 48 + (i + 1) % 48]]
