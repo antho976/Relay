@@ -250,6 +250,38 @@ static int bunches(Mem *mem, uint32_t *s, const Mesh *of) {
     }
     return 0;
 }
+/// All that each of some rays beside each other meets, against each asked by itself: the same triangles at the same place to the last bit.
+typedef struct { size_t n; struct { float t; uint32_t tri; } at[4096]; } Way;
+static bool on_way(void *of, const Met *m) { Way *w = of; if (w->n < 4096) { w->at[w->n].t = m->t; w->at[w->n++].tri = m->tri; } return true; }
+static void on_ways(void *of, size_t ray, float t, uint32_t tri) { const Met m = {.t = t, .tri = tri}; (void)on_way((Way *)of + ray, &m); }
+static int by_way(const void *a, const void *b) { return memcmp(a, b, sizeof(float) + sizeof(uint32_t)); }
+static int alls(Mem *mem, uint32_t *s, const Mesh *of) {
+    const Mesh t = mesh_triangulate(mem, of);
+    const Wide w = bvh_wide_over(mem, mesh_tri3s(mem, t.at, t.corners), 2);
+    Way *all = calloc(FAN, sizeof *all), *one = calloc(1, sizeof *one);
+    size_t met = 0;
+    int bad = !all || !one;
+    for (int i = 0; i < 2000 && !bad; i++) {
+        const size_t n = 1 + next(s) % FAN;
+        V3 o[FAN], d[FAN];
+        float far[FAN];
+        const V3 at = i % 5 ? some(s, 2.5f) : AT(t.at, next(s) % t.at.n), way = i % 7 ? unit(some(s, 2.f)) : v3(0.f, 0.f, i % 2 ? 1.f : -1.f);
+        for (size_t k = 0; k < n; k++) { o[k] = i % 11 ? add(at, some(s, .1f)) : at; d[k] = i % 3 ? way : unit(add(way, some(s, 1.5f))); far[k] = k % 5 ? 3.f * real(s) : 9.f; all[k].n = 0; }
+        wide_all(&w, o, d, far, n, on_ways, all);
+        for (size_t k = 0; k < n && !bad; k++) {
+            one->n = 0;
+            (void)wide_passes(&w, 0, o[k], d[k], far[k], on_way, one);
+            qsort(one->at, one->n, sizeof one->at[0], by_way);
+            qsort(all[k].at, all[k].n, sizeof one->at[0], by_way);
+            met += one->n;
+            bad = one->n != all[k].n || memcmp(one->at, all[k].at, one->n * sizeof one->at[0]);
+            if (bad) printf("ray %zu of %zu, asking %d, meets %zu together and %zu by itself\n", k, n, i, all[k].n, one->n);
+        }
+    }
+    if (!bad && t.corners.n && met < 20) { printf("only %zu met by rays together\n", met); bad = 1; }
+    free(all); free(one);
+    return bad;
+}
 static bool all_ones(void *of, const Met *m) { (void)of; (void)m; return true; }
 static bool even_ones(void *of, const Met *m) { (void)of; return m->tri % 2 == 0; }
 /// The few triangles round a place answer a short ray as the whole tree does, or say that they cannot.
@@ -371,6 +403,7 @@ static int truths(void) {
     if (lattices(&mem, &s, &round, &odds) || lattices(&mem, &s, &t, &odds) || lattices(&mem, &s, &few, &odds)) return 1;
     if (nooks(&mem, &s)) return 1;
     if (bunches(&mem, &s, &round) || bunches(&mem, &s, &t) || bunches(&mem, &s, &few)) return 1;
+    if (alls(&mem, &s, &round) || alls(&mem, &s, &t) || alls(&mem, &s, &few)) return 1;
     if (arounds(&mem, &s, &round) || arounds(&mem, &s, &t) || arounds(&mem, &s, &few)) return 1;
     printf("a ball, and 3000 questions, %zu rays met, %zu places of lattices left open; ", met, odds);
     // One thread and eight.
