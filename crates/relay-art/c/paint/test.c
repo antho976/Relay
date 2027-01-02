@@ -632,6 +632,8 @@ static void laid_over(void) {
             reach |= strstr(one.p[k].fix, "cage=0.00") != NULL;
             found++;
         }
+        // So many as when each pixel was asked of all round it.
+        for (size_t k = 0; k < one.n; k++) if (!strcmp(one.p[k].check, "bake_room") && !strstr(one.p[k].message, "along 246 pixels")) SAY("%s: not along 246 pixels: %s\n", TRY[i].what, one.p[k].message);
         if (near && !reach) SAY("%s: no cage= is named that reaches it\n", TRY[i].what);
         if (TRY[i].tells && !found) SAY("%s: nothing is told of it\n", TRY[i].what);
         // What lies under the light plate is in no shade of it.

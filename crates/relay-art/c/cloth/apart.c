@@ -56,7 +56,7 @@ struct Apart {
     Heaps heaps;
     PierceHeaps cuts;
     Flags old, some, will;
-    Reals held_back, by;
+    Reals held_back, by, tops;
     Ids held_by;                          // which of those that met holds a point back, where one does
 };
 
@@ -576,7 +576,32 @@ static void who_soon(void *of, size_t from, size_t to) {
     Apart *a = of;
     for (size_t i = from; i < to; i++) { const Pair *p = &AT(a->pairs, i); AT(a->will, i) = p->safe - gone(a, p) <= a->soon_for; }
 }
-typedef struct { Apart *a; D3s x; } Starting;
+typedef struct { Apart *a; D3s x; D3 whole; double far; } Starting;
+/// Which points have moved too far for what was found to hold, and which are on their way to it; `counts`: whether any of a piece has.
+static void who_moved(void *of, size_t from, size_t to) {
+    const Starting *s = of;
+    Apart *a = s->a;
+    const double far = s->far;
+    bool any = false;
+    for (size_t v = from; v < to; v++) {
+        D3 d = dsub(dsub(AT(s->x, v), s->whole), AT(a->at, v));
+        double l = ddot(d, d);
+        any |= l > far * far;
+        AT(a->old, v) = l > far * far * 0.2;
+    }
+    AT(a->counts, from / MANY) = any;
+}
+/// Their faces, and how many.
+static void whose_moved(void *of, size_t from, size_t to) {
+    Apart *a = of;
+    uint32_t n = 0;
+    for (size_t t = from; t < to; t++) {
+        Tri f = AT(a->tris, t);
+        n += AT(a->some, t) = AT(a->old, f.v[0]) | AT(a->old, f.v[1]) | AT(a->old, f.v[2]);
+    }
+    AT(a->counts, from / MANY) = n;
+}
+static size_t counted_in(const Apart *a) { size_t n = 0; for (size_t i = 0; i < a->counts.n; i++) n += AT(a->counts, i); return n; }
 static void who_meets(void *of, size_t from, size_t to) {
     Starting *s = of;
     Apart *a = s->a;
@@ -601,20 +626,13 @@ bool apart_start(Apart *a, D3s x) {
     if (a->at.n != x.n) { if (!look(a, x, false)) return false; }
     else {
         SIZED(a->mem, a->old, x.n);
-        bool any = false;
-        for (size_t v = 0; v < x.n; v++) {
-            D3 d = dsub(dsub(AT(x, v), whole), AT(a->at, v));
-            double l = ddot(d, d);
-            any |= l > far * far;
-            AT(a->old, v) = l > far * far * 0.2;
-        }
-        if (any) {
+        SIZED(a->mem, a->counts, (x.n + MANY - 1) / MANY);
+        share(x.n, MANY, a->threads, who_moved, &(Starting){a, x, whole, far});
+        if (counted_in(a)) {
             SIZED(a->mem, a->some, a->tris.n);
-            size_t n = 0;
-            for (size_t t = 0; t < a->tris.n; t++) {
-                Tri f = AT(a->tris, t);
-                n += AT(a->some, t) = AT(a->old, f.v[0]) | AT(a->old, f.v[1]) | AT(a->old, f.v[2]);
-            }
+            SIZED(a->mem, a->counts, (a->tris.n + MANY - 1) / MANY);
+            share(a->tris.n, MANY, a->threads, whose_moved, a);
+            const size_t n = counted_in(a);
             if (!look(a, x, n < a->tris.n / 2)) return false;
         }
     }
@@ -630,7 +648,7 @@ bool apart_start(Apart *a, D3s x) {
     if (!parts) return true;
     SIZED(a->mem, a->met, a->soon.n);
     SIZED(a->mem, a->counts, parts);
-    Starting s = {a, x};
+    Starting s = {.a = a, .x = x};
     share(a->soon.n, MANY, a->threads, who_meets, &s);
     for (size_t h = 0; h < parts; h++) for (size_t j = 0; j < AT(a->counts, h); j++) AT(a->met, n++) = AT(a->met, h * MANY + j);
     a->met.n = n;
@@ -673,13 +691,32 @@ static void edges_went(void *of, size_t from, size_t to) {
     Apart *a = of;
     for (size_t e = from; e < to; e++) { const Edge f = AT(a->edges, e); AT(a->edge_went, e) += most(AT(a->by, f.v[0]), AT(a->by, f.v[1])); }
 }
+typedef struct { Apart *a; D3s was, x; D3 all; double far; } Stopping;
+static void no_further(void *of, size_t from, size_t to) {
+    const Stopping *s = of;
+    for (size_t v = from; v < to; v++) {
+        D3 d = dsub(AT(s->x, v), AT(s->was, v));
+        double l = dlen(d);
+        if (l > s->far) AT(s->x, v) = dadd(AT(s->was, v), dmul(d, s->far / l));
+    }
+}
+/// How far each has gone but for what all of it did; the furthest of a piece in `tops`.
+static void points_went(void *of, size_t from, size_t to) {
+    const Stopping *s = of;
+    Apart *a = s->a;
+    double top = 0.;
+    for (size_t v = from; v < to; v++) {
+        double by = dlen(dsub(dsub(AT(s->x, v), AT(s->was, v)), s->all)) * 1.000001;
+        AT(a->by, v) = by;
+        AT(a->went, v) += by;
+        top = most(top, by);
+    }
+    AT(a->tops, from / MANY) = top;
+}
 void apart_stop(Apart *a, D3s was, D3s x) {
     double far = (a->still < SIZE_MAX ? least(a->apart, a->off) : a->apart) * 0.45;
-    for (size_t v = 0; v < x.n; v++) {
-        D3 d = dsub(AT(x, v), AT(was, v));
-        double l = dlen(d);
-        if (l > far) AT(x, v) = dadd(AT(was, v), dmul(d, far / l));
-    }
+    Stopping stop = {.a = a, .was = was, .x = x, .far = far};
+    share(x.n, MANY, a->threads, no_further, &stop);
     SIZED(a->mem, a->held_back, x.n);
     FILL(a->held_back, 1.);
     SIZED(a->mem, a->held_by, x.n);
@@ -707,15 +744,12 @@ void apart_stop(Apart *a, D3s was, D3s x) {
         m = dadd(m, dsub(AT(x, v), AT(was, v)));
     }
     // ---- how far each has gone, but for what all of it did
-    m = dmul(m, 1. / (double)(x.n ? x.n : 1));
+    stop.all = dmul(m, 1. / (double)(x.n ? x.n : 1));
     SIZED(a->mem, a->by, x.n);
+    SIZED(a->mem, a->tops, (x.n + MANY - 1) / MANY);
+    share(x.n, MANY, a->threads, points_went, &stop);
     double top = 0.;
-    for (size_t v = 0; v < x.n; v++) {
-        double by = dlen(dsub(dsub(AT(x, v), AT(was, v)), m)) * 1.000001;
-        AT(a->by, v) = by;
-        AT(a->went, v) += by;
-        top = most(top, by);
-    }
+    for (size_t i = 0; i < a->tops.n; i++) top = most(top, AT(a->tops, i));
     a->soon_for -= top * 2.;
     share(a->tris.n, MANY, a->threads, faces_went, a);
     share(a->edges.n, MANY * 2, a->threads, edges_went, a);
