@@ -5,7 +5,8 @@
 //   test carried      a box hung over trousers changes nothing of how they lie, and a belt pushes them hardly further out
 //   test held         a waistband stays by the body with a thigh raised under it
 //   test arm          flesh of a raised arm comes through its sleeve: the cloth is settled as it lies then
-// run: bodies 8
+// run: bodies 4
+// run: bodies 8 4
 // run: hoard 3 1
 // run: over
 // run: carried
@@ -349,7 +350,8 @@ int main(int argc, char **argv) {
     }
     uint64_t sum = 0;
     size_t found = 0, n = argc > 2 ? strtoul(argv[2], NULL, 10) : 10;
-    for (uint32_t i = 0; i < n; i++) sum = sum * 31 + body(i, &found, 1);
-    printf("%zu bodies, %zu faces and shapes, %016lx\n", n, found, sum);
+    const uint32_t from = argc > 3 ? (uint32_t)strtoul(argv[3], NULL, 10) : 0;          // those before it are another run's
+    for (uint32_t i = from; i < n; i++) sum = sum * 31 + body(i, &found, 1);
+    printf("%zu bodies, %zu faces and shapes, %016lx\n", n - from, found, sum);
     return found ? 0 : 1;
 }

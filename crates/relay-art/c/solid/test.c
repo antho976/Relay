@@ -19,7 +19,9 @@
 //   test halved 1     the edges of faces that lie over one another are halved to an end, and a building's walls no finer than there is memory for
 //   test strokes <n>  n made up strokes, a third with numbers that are none, endless or huge
 // run: made 300
-// run: fuzz 450
+// run: fuzz 150
+// run: fuzz 300 150
+// run: fuzz 450 300
 // run: finer 1
 // run: pinch 1
 // run: dense 1
@@ -213,10 +215,11 @@ static uint64_t made(uint32_t s, bool odd, unsigned threads, bool *well) {
     return h;
 }
 
-static int several(unsigned n, bool odd) {
+/// Numbers `from` to `n`: under the checkers all in one took too long.
+static int several(unsigned from, unsigned n, bool odd) {
     uint64_t all = 1;
     unsigned well = 0;
-    for (unsigned i = 0; i < n; i++) {
+    for (unsigned i = from; i < n; i++) {
         bool a, b;
         uint32_t s = i * 2654435761u + (odd ? 5 : 1);
         uint64_t x = made(s, odd, 1, &a);
@@ -225,8 +228,8 @@ static int several(unsigned n, bool odd) {
         well += a;
     }
     // Of numbers that are none a processor's answers are its own affair: only that it goes well is told.
-    printf("%u shapes: %u made, %u refused, %016llx\n", n, well, n - well, odd ? 0ull : (unsigned long long)all);
-    return 0;
+    printf("%u shapes: %u made, %u refused, %016llx\n", n - from, well, n - from - well, odd ? 0ull : (unsigned long long)all);
+    return n <= from;
 }
 
 typedef struct { Shop *shop; Body a, b; uint32_t s; uint64_t shapes; double out; } Racer;
@@ -976,8 +979,8 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "sharp")) return sharp();
     if (n > 2 && !strcmp(arg[1], "far")) return !far_off(2);
     if (n > 2 && !strcmp(arg[1], "kinds")) return !kept_kinds((unsigned)atoi(arg[2]));
-    if (n > 2 && !strcmp(arg[1], "made")) return several((unsigned)atoi(arg[2]), false);
-    if (n > 2 && !strcmp(arg[1], "fuzz")) return several((unsigned)atoi(arg[2]), true);
+    if (n > 2 && !strcmp(arg[1], "made")) return several(0, (unsigned)atoi(arg[2]), false);
+    if (n > 2 && !strcmp(arg[1], "fuzz")) return several(n > 3 ? (unsigned)atoi(arg[3]) : 0, (unsigned)atoi(arg[2]), true);
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     return 2;
 }

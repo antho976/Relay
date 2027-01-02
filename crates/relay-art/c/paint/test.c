@@ -1,13 +1,18 @@
 // The machinery of the textures by itself, with no Rust round it, for the tools that find memory errors and threads that clash (check.sh).
 //   test all          models with everything a coat can ask painted whole, again in other colours and heights, from the disk and over spoilt files,
 //                     on one thread and on eight: the same to the last bit, and it prints a number of what came out
-//   test fuzz <n>     n models, layouts and coats spoilt at random: painted, or refused with a reason
+//   test pieces       how the pieces of a picture are cut and laid, and what is found of shores, edges, lines and what was left over
+//   test fuzz <n> [from]  n models, layouts and coats spoilt at random: painted, or refused with a reason
 //   test race <n>     n threads that paint with one store of what was found out, and one folder
 // run: all
+// run: pieces
 // run: swapped
 // run: corded 0 22
-// run: corded 22 60
-// run: fuzz 400
+// run: corded 22 35
+// run: corded 35 48
+// run: corded 48 60
+// run: fuzz 200
+// run: fuzz 400 200
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -985,7 +990,7 @@ static void laid_out(void) {
         mem_close(&m);
     }
 }
-static void all(void) {
+static void pieces(void) {
     shores();
     laid_out();
     turned_body();
@@ -998,6 +1003,9 @@ static void all(void) {
     left_over();
     detailed();
     laid_over();
+    puts("each piece as it should be");
+}
+static void all(void) {
     uint64_t sum = 0;
     char dir[64];
     folder(dir);
@@ -1093,10 +1101,10 @@ static void all(void) {
     printf("all the same: %016llx\n", (unsigned long long)sum);
 }
 
-static void fuzz(uint32_t times) {
+static void fuzz(uint32_t from, uint32_t times) {
     uint32_t refused = 0;
     uint64_t sum = 0;
-    for (uint32_t i = 0; i < times; i++) {
+    for (uint32_t i = from; i < times; i++) {
         Mem m;
         mem_open(&m);
         Lot l = {&m, 1000 + i, true};
@@ -1156,7 +1164,8 @@ static void fuzz(uint32_t times) {
         paint_done(again_unpack(&(ShelfRead){junk.p, junk.n}, faces, 1));
         mem_close(&m);
     }
-    printf("%u spoilt, %u refused: %016llx\n", times, refused, (unsigned long long)sum);
+    if (from >= times) SAY("none to spoil\n");
+    printf("%u spoilt, %u refused: %016llx\n", times - from, refused, (unsigned long long)sum);
 }
 
 typedef struct { SheetKept *kept; uint32_t i; uint64_t got[3]; } Racer;
@@ -1309,10 +1318,11 @@ static void strayed(void) {
 }
 int main(int n, char **a) {
     if (n > 1 && !strcmp(a[1], "all")) { if (camouflage()) return 1; all(); }
-    else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz((uint32_t)atoi(a[2]));
+    else if (n > 1 && !strcmp(a[1], "pieces")) pieces();
+    else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz(n > 3 ? (uint32_t)atoi(a[3]) : 0, (uint32_t)atoi(a[2]));
     else if (n > 3 && !strcmp(a[1], "corded")) corded((uint32_t)atoi(a[2]), (uint32_t)atoi(a[3]));
     else if (n > 2 && !strcmp(a[1], "race")) race((uint32_t)atoi(a[2]));
     else if (n > 1 && !strcmp(a[1], "swapped")) { swapped(); strayed(); }
-    else SAY("all, fuzz <n>, race <n>, corded <from> <to> or swapped\n");
+    else SAY("all, pieces, fuzz <n> [from], race <n>, corded <from> <to> or swapped\n");
     return 0;
 }

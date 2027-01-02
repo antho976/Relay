@@ -70,6 +70,10 @@ jobs:
           name: kept-${{ matrix.kind }}
           path: crates/relay-art/target/kept
           retention-days: 1
+      # Once for all: the machines below do not ask it again (BUILT=1).
+      - name: Names
+        if: matrix.kind == 'clang'
+        run: c/names.sh
 
   # gcc's analyzer, which reads the ways through a function: Ubuntu's gcc 15 takes sound code for wrong, Arch's 16 does not.
   analyzer:
@@ -122,17 +126,18 @@ jobs:
           [ $held = 0 ] && exit
           [ $same = 1 ] && echo "::warning::files differ from the written answers, and so does this machine's maths: hold it on the machine of c/answers/libm.txt"
 
-  # The parts are shared out over the machines by turns, so that a new folder of c/ is in one of them by itself; one plays what the fuzzer found. The two longest
-  # have machines of their own, several for one of them: together on one they took more than its two hours.
+  # All runs of all parts, shared out by what each took the last time (c/seconds.txt), so that the machines are done together; a new folder of c/ is in one of
+  # them by itself. One more plays what the fuzzer found. Twenty machines are all there are at once, and three of them have the jobs beside this one: with more
+  # shares than seventeen some would wait for those.
   check:
     name: Checks, ${{ matrix.part }}
     needs: objects
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, fuzz, service 0/2, service 1/2, vehicle 0/3, vehicle 1/3, vehicle 2/3]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, fuzz]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -145,13 +150,8 @@ jobs:
       - name: Checks
         run: |
           part='${{ matrix.part }}'
-          case $part in
-            fuzz) parts=fuzz;;
-            *' '*) parts=${part% *}; export SHARE=${part#* };;
-            *) parts=$(cd c && ls */test.c | grep -vE '^(service|vehicle)/' | awk -F/ -v p=$part 'NR % 16 == p { print $1 }');;
-          esac
-          echo $parts $SHARE
-          AT_ONCE=2 LONG=1500 c/check.sh $parts
+          [ $part = fuzz ] && parts=fuzz || { parts=$(cd c && ls */test.c | cut -d/ -f1); export SHARE=$part/17; }
+          BUILT=1 LONG=1500 c/check.sh $parts
 
   program:
     name: The program and its answers

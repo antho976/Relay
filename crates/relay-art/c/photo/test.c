@@ -2,7 +2,7 @@
 //   test cameras <n>  n pictures of a made-up thing from known places: is the camera found, is nothing found wrong where nothing is, and is what is
 //                     wrong found where it is
 //   test calls <n>    n matches of a picture or several, asked and kept with odd things in them
-//   test sides <n>    a board that is as high and as wide from behind, with other lines there: seen from the front, from behind and aslant, its model right and a
+//   test sides <n> [from]  a board that is as high and as wide from behind, with other lines there: seen from the front, from behind and aslant, its model right and a
 //                     little wrong, by another light: never the wrong side; one with the same on both is taken for its front; one with nothing on it that
 //                     tells is told as undecided, with nothing said of its outline and no camera kept, until the agent says which side it is
 //   test gap <n>      a handle whose hole the cut has shut, beside a model without the handle: the hole is ground again, the handle is not
@@ -17,7 +17,8 @@
 // run: points 40
 // run: set 1
 // run: gap 1
-// run: sides 2
+// run: sides 1
+// run: sides 2 1
 // run: calls 40
 // threads: cameras 1
 // threads: sides 1
@@ -256,11 +257,11 @@ static int cameras(int n) {
     return 0;
 }
 
-static int sides(int n) {
+static int sides(int from, int n) {
     static const float FROM[6][3] = {{3.f, 6.f, 85.f}, {177.f, 8.f, 70.f}, {28.f, 12.f, 60.f}, {-155.f, 10.f, 85.f}, {-20.f, 0.f, 100.f}, {160.f, 20.f, 50.f}};
     char top[] = "/tmp/art-photo-XXXXXX";
     if (!mkdtemp(top)) SAY("no folder to be had\n");
-    for (int i = 0; i < n; i++) {
+    for (int i = from; i < n; i++) {
         Mem m;
         mem_open(&m);
         const float *f = SPOT(FROM, (size_t)i % 6);
@@ -298,8 +299,8 @@ static int sides(int n) {
         mem_close(&m);
     }
     gone(top);
-    printf("%d sides told apart\n", n);
-    return 0;
+    printf("%d sides told apart\n", n - from);
+    return n <= from;
 }
 
 /// One number of an answer's score, or -1.
@@ -634,5 +635,5 @@ static int set(void) {
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    return !strcmp(argv[1], "points") ? points(n) : !strcmp(argv[1], "set") ? set() : !strcmp(argv[1], "inside") ? inside(n) : !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
+    return !strcmp(argv[1], "points") ? points(n) : !strcmp(argv[1], "set") ? set() : !strcmp(argv[1], "inside") ? inside(n) : !strcmp(argv[1], "gap") ? gap() : !strcmp(argv[1], "sides") ? sides(argc > 3 ? atoi(argv[3]) : 0, n) : !strcmp(argv[1], "cameras") ? cameras(n) : !strcmp(argv[1], "calls") ? calls(n) : 2;
 }
