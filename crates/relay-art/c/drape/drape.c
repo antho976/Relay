@@ -244,7 +244,7 @@ static double sided(Mem *m, const DrapeCloth *c, bool *even) {
         const SideList s = cloth_sides_of(m, c->tris);
         for (size_t e = 0; e < s.ends.n; e++) PUSH(m, l, dlen(dsub(AT(at, AT(s.ends, e).v[0]), AT(at, AT(s.ends, e).v[1]))));
     }
-    qsort(l.p, l.n, sizeof *l.p, by_real);
+    if (l.n > 1) qsort(l.p, l.n, sizeof *l.p, by_real);
     const double mid = AT(l, l.n / 2);
     *even = AT(l, l.n / 100) > mid * 0.4 && AT(l, 0) > mid * 0.15;
     return mid;
@@ -685,7 +685,7 @@ static void grown(Mem *m, const ClothSewn *b, const ClothBody *body, const Cloth
     for (size_t i = 0; i < b->ties.n; i++) PUSH(m, by, fabs(AT(b->ties, i).rest / most(dlen(dsub(AT(b->at, AT(b->ties, i).v[0]), AT(b->at, AT(b->ties, i).v[1]))), 1e-6) - 1.));
     Reals all = COPY_OF(m, by);
     if (!all.n) return;
-    qsort(all.p, all.n, sizeof *all.p, by_real);
+    if (all.n > 1) qsort(all.p, all.n, sizeof *all.p, by_real);
     const int times = (int)within(ceil(AT(all, all.n * 19 / 20) / (body->n_hold ? 0.012 : 0.12)) - 1., 0., wide_ ? 24. : body->n_hold ? 12. : 7.);
     const D3s from = COPY_OF(m, b->at);
     ClothBody o = *body;
@@ -865,7 +865,7 @@ static const char *jumped(Mem *m, const DrapeCloth *c) {
     if (!c->rest.n && !c->cuts.n) return NULL;
     Reals all = {0};
     for (size_t t = 0; t < c->tris.n; t++) for (int k = 0; k < 3; k++) PUSH(m, all, drape_cut_side(c, t, k));
-    qsort(all.p, all.n, sizeof *all.p, by_real);
+    if (all.n > 1) qsort(all.p, all.n, sizeof *all.p, by_real);
     const double usual = AT(all, all.n / 2);
     size_t many = 0;
     double most_ = 0.;
@@ -1486,7 +1486,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
 
     // ---- what came of it
     Reals drawn = COPY_OF(m, last.tight);
-    qsort(drawn.p, drawn.n, sizeof *drawn.p, by_real);
+    if (drawn.n > 1) qsort(drawn.p, drawn.n, sizeof *drawn.p, by_real);
     out->stretched = drawn.n ? AT(drawn, drawn.n * 19 / 20) : 0.;
     uint32_t tight = 0;
     // What gives as knitted cloth does is drawn out further before it is wrong.

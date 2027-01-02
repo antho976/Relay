@@ -1611,22 +1611,22 @@ for what_, call_, says_ in [("a row of nothing", lambda: ra.row(way_, []), "piec
     except ra.Wrong as e:
         told(f"{what_} is refused", says_ in str(e), str(e)[:90])
 # One slack makes a bent sleeve a smooth bag: it says so there, with the two that fold it. A pair of trousers takes two as well: which way is along each leg is found.
-def tube_(rings, n=72):
+def q_tube(rings, n=72):
     """Rings of points as a tube that is open at both ends: (middle, across, across, r) each."""
     a = np.arange(n) * 2 * np.pi / n
     v = np.concatenate([c + r * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * y) for c, x, y, r in rings])
     i, j = np.meshgrid(np.arange(len(rings) - 1), np.arange(n), indexing="ij")
     p, q = (i * n + j).ravel(), (i * n + (j + 1) % n).ravel()
     return ra.Mesh(v, np.concatenate([np.c_[p, p + n, q], np.c_[q, p + n, q + n]])).outward()
-def limb_(deg, r, long=.5, step=.0055, over=0.):
+def q_limb(deg, r, long=.5, step=.0055, over=0.):
     """A limb that comes straight down, bent in its middle by so many degrees on a curve of 5 cm."""
     o, c, t = [], np.zeros(3), 0.
     for s in np.arange(-over, long + over, step):
         d = np.float64([0, -np.sin(t), -np.cos(t)])
         o.append((c, np.float64([1, 0, 0]), np.float64([0, -np.cos(t), np.sin(t)]), r - .03 * max(s, 0)))
         c, t = c + d * step, min(t + step / .05, np.radians(deg)) if s > .2 else t
-    return tube_(o)
-def heard_(f):
+    return q_tube(o)
+def q_heard(f):
     ra._heard.clear()
     said = io.StringIO()
     with contextlib.redirect_stderr(said):
@@ -1634,25 +1634,25 @@ def heard_(f):
             return f(), said.getvalue()
         except ra.Wrong as e:
             return None, f"refused: {e}"
-says_ = [heard_(lambda: limb_(d, .062).settled(on=[limb_(d, .05, over=.02)], fabric="wool", **k))[1] for d, k in ((70, {"slack": .16, "hold": .035}), (70, {"slack": (.3, .05)}), (0, {"slack": .16, "hold": .035}), (70, {"slack": .16, "hold": .8}))]
-told("a bent sleeve of one slack came out a bag, and it says what makes folds of it; not with two, nor straight, nor held", ["slack=(0.3, 0.05)" in x for x in says_] == [True, False, False, False], says_)
-def legs_(r, top=.0):
+q_says = [q_heard(lambda: q_limb(d, .062).settled(on=[q_limb(d, .05, over=.02)], fabric="wool", **k))[1] for d, k in ((70, {"slack": .16, "hold": .035}), (70, {"slack": (.3, .05)}), (0, {"slack": .16, "hold": .035}), (70, {"slack": .16, "hold": .8}))]
+told("a bent sleeve of one slack came out a bag, and it says what makes folds of it; not with two, nor straight, nor held", ["slack=(0.3, 0.05)" in x for x in q_says] == [True, False, False, False], q_says)
+def q_legs(r, top=.0):
     return ra.surface(lambda p: ra.smin(*(ra.strokes(p, [[(0, 0, .12), (0, 0, .0)], [(s * .09, 0, -.03), (s * .11, -.03, -.35), (s * .12, .08, -.72)]], [[r * 1.5, r * 1.4], [r * 1.15, r, r * .8]], .03) for s in (-1, 1)), .02), (-.3, -.25, -.62 - top), (.3, .25, .08 + top), .011)
-def open_(m):
+def q_open(m):
     c = m.v[m.f]
     return ra.Mesh(m.v, m.f[~((np.ptp(c[..., 2], axis=1) < 1e-6) & ((c[..., 2].mean(1) < -.6) | (c[..., 2].mean(1) > .07)))])
-worn_, says_ = heard_(lambda: open_(legs_(.085)).settled(on=[legs_(.07, .03)], slack=(.3, .05)))
-told("a pair of trousers takes slack along and round without way=", worn_ is not None and "bag" not in says_, says_)
+q_worn, q_says = q_heard(lambda: q_open(q_legs(.085)).settled(on=[q_legs(.07, .03)], slack=(.3, .05)))
+told("a pair of trousers takes slack along and round without way=", q_worn is not None and "bag" not in q_says, q_says)
 # The two sheets are named while the form is cheap to change: at the first file with no paint on it, once; not of what is painted, nor of a trial of some few triangles.
 if os.path.exists(".relay-art/form-said"): os.remove(".relay-art/form-said")
-bare_ = ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12, -.12, -.12), (.12, .12, .12), .005)
-worn_ = bare_.unwrap(256)
-says_ = [heard_(f)[1] for f in (lambda: worn_.write("form.glb", mats={"Body": {"color": np.full((256, 256, 3), 90, np.uint8) + (np.arange(256) % 9)[:, None].astype(np.uint8)}}), lambda: ball(4).write("form.glb"), lambda: bare_.write("form.glb"), lambda: bare_.write("form.glb"), lambda: bare_.look("front"))]
-told("the two sheets are named once, at the first file that has no paint yet", ["sheets=[4, .5]" in x for x in says_] == [False, False, True, False, False], says_)
+q_bare = ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12, -.12, -.12), (.12, .12, .12), .005)
+q_worn = q_bare.unwrap(256)
+q_says = [q_heard(f)[1] for f in (lambda: q_worn.write("form.glb", mats={"Body": {"color": np.full((256, 256, 3), 90, np.uint8) + (np.arange(256) % 9)[:, None].astype(np.uint8)}}), lambda: ball(4).write("form.glb"), lambda: q_bare.write("form.glb"), lambda: q_bare.write("form.glb"), lambda: q_bare.look("front"))]
+told("the two sheets are named once, at the first file that has no paint yet", ["sheets=[4, .5]" in x for x in q_says] == [False, False, True, False, False], q_says)
 # An answer names no file that is gone; a mesh whose stuff is None is as one that says none.
-told("ask() gives arrays and no name of a file that is gone", "out" not in (a_ := ra.ask("rays", path=ra.npz(o=np.float32([[0, 0, 1]])), on=[bare_])) and abs(float(a_["arrays"]["t"][0]) - .9) < .01, a_)
-one_, said_ = heard_(lambda: ra.Mesh(bare_.v, bare_.f, mat=None))
-told("mat=None is as none given", one_ is not None and one_.mats == ["Body"], said_)
+told("ask() gives arrays and no name of a file that is gone", "out" not in (q_a := ra.ask("rays", path=ra.npz(o=np.float32([[0, 0, 1]])), on=[q_bare])) and abs(float(q_a["arrays"]["t"][0]) - .9) < .01, q_a)
+q_one, q_said = q_heard(lambda: ra.Mesh(q_bare.v, q_bare.f, mat=None))
+told("mat=None is as none given", q_one is not None and q_one.mats == ["Body"], q_said)
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
 t_ = np.linspace(0, 2 * np.pi, 41)
 ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]
