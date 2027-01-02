@@ -7773,12 +7773,46 @@ class opening:
         if self.mirror:
             low = (p[:, :1] < 0) != (self.middle[:, 0].mean() < 0)
             flip = np.where(low, [-1, 1, 1], 1)
-            half, whole = (self._goes(_f64(p) * flip, k, part, hinge, turn, wide, goes) * flip for k in (.5, 1))
+            more = self._slit(m, _f64(p) * flip, part, hinge, turn, wide, goes)
+            half, whole = (self._goes(_f64(p) * flip, k, part, hinge, turn, wide, goes, more) * flip for k in (.5, 1))
         else:
-            half, whole = (self._goes(_f64(p), k, part, hinge, turn, wide, goes) for k in (.5, 1))
+            more = self._slit(m, _f64(p), part, hinge, turn, wide, goes)
+            half, whole = (self._goes(_f64(p), k, part, hinge, turn, wide, goes, more) for k in (.5, 1))
         return np.float32([half, whole])
 
-    def _goes(self, p, much, part, hinge, turn, wide, goes):
+    def _slit(self, m, p, part, hinge, turn, wide, goes):
+        """How much further each rim of a mesh is to go than the line it was drawn by, (2, N), to lie on the other where it is shut: a mesh's own rim is round and has corners, and stands back from the line."""
+        if part is None or isinstance(part, opening) or goes or not (self._along2("part", part, 0)[0] < .02).any():
+            return 0
+        if not isinstance(m, Mesh) or not len(m.f):
+            return self.__dict__.get("_back", 0)        # lashes go as their lid does
+        q, to = p + self._goes(p, 1, part, hinge, turn, wide, goes), self._stands(self._along2("part", part, 0)[0])
+        mid, i = to.mean(0), np.arange(self._N)
+        _, t, w, _, before, _ = self._edge(np.float32(p))
+        high = (q - np.stack([np.interp(t, i, mid[:, k]) for k in range(3)], 1)) @ self.up
+        thick = np.interp(t, i, self.thick.mean(0))
+        near = np.flatnonzero(np.minimum(*(strokes(np.float32(p), [np.float32(x)]) for x in self._stands())) < .9 * thick)
+        near = near[before[near] > -.6 * thick[near]]           # by its front: what lies behind it shuts nothing that is seen in a corner
+        if len(near) < 20:
+            return self.__dict__.get("_back", 0)
+        f = m.f[np.isin(m.f, near).all(1)]
+        far = float(np.median(np.linalg.norm(p[f[:, 0]] - p[f[:, 1]], axis=1))) if len(f) else 0
+        step = np.linalg.norm(np.diff(mid, axis=0), axis=1).mean()
+        n = max(self._N // max(int(np.ceil(1.2 * far / step)), 1), 4)         # a place for each edge of the mesh along the line
+        cell = np.minimum((t[near] / self._N * n).astype(np.int64), n - 1)
+        back = np.zeros((2, n))
+        for side in (0, 1):
+            on = (w[near] > .5) == (side == 0)
+            low = np.full(n, np.inf)
+            np.minimum.at(low, cell[on], high[near[on]] * (1 - 2 * side))
+            got = np.isfinite(low)
+            if got.sum() > n // 3:
+                low = np.interp(np.arange(n), np.flatnonzero(got), low[got])
+                back[side] = np.clip(np.maximum(low, np.maximum(np.r_[low[1:], low[-1]], np.r_[low[0], low[:-1]])) + .05 * thick.mean(), 0, thick.mean())
+        self._back = np.stack([np.interp((i + .5) / self._N * n - .5, np.arange(n), x) for x in back])
+        return self._back
+
+    def _goes(self, p, much, part, hinge, turn, wide, goes, more=0):
         was = self._stands()
         if part is None:
             to = was
@@ -7792,6 +7826,8 @@ class opening:
             tall = np.linalg.norm(press, axis=1, keepdims=True)
             press *= np.clip(1 - part[:, None] * 20, 0, 1) * np.minimum(.12 * self.thick.mean(0)[:, None], .1 * tall) / np.maximum(tall, 1e-30)
             to = to + np.stack([-press, press])
+            if np.ndim(more):
+                to = to + np.stack([-more[0], more[1]])[..., None] * (self.up * np.clip(1 - part[:, None] * 20, 0, 1))
             if hinge is not None:       # the upper lip stays, the lower one comes
                 to = np.stack([was[0], was[0] + to[1] - to[0]])
         s, t, w, _, before, over = self._edge(np.float32(p))

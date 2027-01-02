@@ -2602,5 +2602,16 @@ lamp_ = [ra.solid.lathe([(0, 0), (.06, 0), (.06, .02), (.045, .03), (0, .03)], m
 with contextlib.redirect_stderr(io.StringIO()):
     deep_ = ra.works({"body": lamp_[0] + lamp_[1] + lamp_[2], "door": ra.solid.box((.05, .003, .12), at=(0, -.047, .095), mat="Brass").bevel(.0008)}, pins={"door": ((.025, -.047, .095), (0, 0, 1))}).go({"door": (0, 110)}).hits
 told("what has left a thin post is not in it in the open air", all(h["deep"] <= .003 for h in deep_), [h["deep"] for h in deep_])
+
+# An eye shut by a shape is shut: of the ball that was seen open, no more than a speck in the corner.
+at_ = (.03, -.07, .03)
+ends_ = [(.0175, -.082, .03), (.045, -.074, .03)]
+g_ = ra.lids(lambda p: ra.balls(p, (0, 0, 0), (.075, .085, .1)), [ends_[0], (.022, -.084, .036), (.032, -.082, .037), ends_[1]], [ends_[0], (.022, -.084, .025), (.032, -.082, .024), ends_[1]], ball=(at_, .012))
+face_ = ra.surface(g_, (-.01, -.1, 0), (.07, -.04, .06), .0008)
+face_.shapes = {"blink": g_.to(face_, 0)}
+green_ = ball(30, (.0116,) * 3, at_, mat="Eye")
+green_.looks = {"Eye": {"color": (20, 200, 20)}}
+seen_ = [int((x[..., 1].astype(int) > x[..., 0].astype(int) + 25).sum()) for x in ((m + green_).view("front", near=[.03, -.08, .03, .04], size=500) for m in (face_, face_.shaped(blink=1)))]
+told("lids.to(m, 0) shuts the eye", seen_[0] > 20000 and seen_[1] < .003 * seen_[0], seen_)
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
