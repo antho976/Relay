@@ -99,6 +99,27 @@ bool onlook_draw(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t siz
 /// What a rough grey ball of 128 comes out as in each light, seen from 3/4: half of it is darker than the first, and the second is its lit side.
 extern const uint8_t onlook_greys[ONLOOK_LIGHTS][2];
 
+// ---- patch.c
+/// What of a place as wide as a near picture can be measured and led to what strangers found worst more often than dice did (42 models, 91 faults: 2 Jan 2027). What did not, is not here: how
+/// soft its picture is, how often one mark comes again, ragged outlines, open edges, ends in the air.
+typedef enum { PATCH_MEET, PATCH_LARGE, PATCH_MIDDLE, PATCH_COARSE, PATCH_NAMED, PATCH_TONE, PATCHES } OnlookKind;
+/// `seen`: pixels of it from all sides; `most`, `share`: the two stuffs there is most of; `two`: those whose colours are nearest.
+typedef struct { V3 at; OnlookEye eye; OnlookKind why; uint32_t seen, most[2], two[2]; float there, share[2], is[PATCHES]; } OnlookPatch;
+LIST(OnlookPatch, OnlookPatches);
+/// The eight places to look at near, `wide` metres each, from where a player stands (`from`).
+OnlookPatches onlook_patches(Onlook *o, const OnlookModel *a, V3 from, float wide, uint32_t side);
+const char *onlook_patch_said(Mem *m, const OnlookModel *a, const OnlookPatch *p, float wide);
+
+// ---- sheets.c
+/// Where a player stands: `seen`, when the whole is first seen; `near`, the nearest. Metres, 0 where nobody said.
+typedef struct { float seen, near; } OnlookReach;
+OnlookReach onlook_reach(const OnlookModel *a, OnlookReach said);
+/// The whole as a stranger sees it, and `b`, how it was before (NULL: none), under it, by the same cameras.
+SeePaper onlook_stranger(Onlook *o, const OnlookModel *a, const OnlookModel *b, OnlookReach r);
+/// The places a player's eye is nearest to, each a picture with its letter; `said`: a line for each.
+SeePaper onlook_closest(Onlook *o, const OnlookModel *a, OnlookReach r, Doc *said);
+bool onlook_bare(const OnlookModel *a);          // it has no pictures yet
+
 // ---- glow.c
 /// Of what glows so strongly that it is shown in another colour than it was given: which, what as, and how strong it may be. "" where all keeps its own.
 const char *onlook_glows(Mem *m, const OnlookModel *a);
