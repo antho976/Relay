@@ -25,6 +25,27 @@ static Flags seen(Mem *m, const Mesh *all, size_t many, V3s at, V3s out, unsigne
     for (size_t i = 0; i < at.n; i++) { int free_ = 0; for (int k = 0; k < WAYS; k++) free_ += h[i * WAYS + (size_t)k].body == UINT32_MAX; AT(is, i) = free_ >= 2; }
     return is;
 }
+Flags drape_in_sight(Mem *mem, const Mesh *bodies, size_t many, D3s now, Tris tris, V3s at, bool sunk, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Mem *m = &own;
+    LIST(Mesh, Forms);
+    Forms all = {0};
+    V3s sheet = {0}, on = {0}, out = {0}, back = {0};
+    for (size_t i = 0; i < now.n; i++) PUSH(m, sheet, narrow(AT(now, i)));
+    for (size_t b = 0; b < many; b++) PUSH(m, all, bodies[b]);
+    PUSH(m, all, mesh_of_tris(m, sheet, tris));
+    Flags is = {0};
+    ZEROED(mem, is, at.n);
+    if (at.n) {
+        const DrapeHit *h = sunk ? drape_rays(m, all.p, many, at, (V3s){0}, 1.f, threads) : drape_rays(m, &AT(all, many), 1, at, (V3s){0}, 1.f, threads);
+        for (size_t i = 0; i < at.n; i++) { const bool hit = h[i].body != UINT32_MAX; PUSH(m, on, hit ? h[i].at : AT(at, i)); PUSH(m, out, hit ? h[i].way : v3(0.f, 0.f, 1.f)); PUSH(m, back, mul(AT(out, i), -1.f)); }
+        const Flags front = seen(m, all.p, all.n, on, out, threads), behind = seen(m, all.p, all.n, on, back, threads);
+        for (size_t i = 0; i < at.n; i++) AT(is, i) = AT(front, i) || AT(behind, i);
+    }
+    mem_close(&own);
+    return is;
+}
 static uint32_t top_of(Ids up, uint32_t i) { while (AT(up, i) != i) i = AT(up, i) = AT(up, AT(up, i)); return i; }
 static int by_high(const void *a, const void *b) { const DrapeOut *x = a, *y = b; return x->high != y->high ? x->high > y->high ? -1 : 1 : x->point < y->point ? -1 : x->point > y->point; }
 

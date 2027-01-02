@@ -2219,7 +2219,7 @@ class Mesh:
     def settled(self, on=(), **options):
         """This mesh as cloth, fallen on meshes, one or a list: the same points in the same order; thick= and finer= add more behind them, and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
-        hold= folds the form you made where it lies: slack=.1 (a tenth more cloth each way; of a tube, a sleeve, (.3, .05): so much longer than the middle of it lies, and wider round it, as if cut straight), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
+        hold= folds the form you made where it lies: slack=.1 (a tenth more cloth each way; of a tube, a sleeve, (.3, .05): so much longer than the middle of it lies, and wider round it, as if cut straight; trousers too; of a coat with its sleeves way= (n, 3) says by point which way is along), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
         stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
         folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half.
         to={point: (x, y, z)}: pulled there as it falls, and held: a corner hauled to its cleat. tie=[(at, way, r), ..]: each closes round the line through at along way, over what was laid

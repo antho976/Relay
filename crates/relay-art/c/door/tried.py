@@ -1610,6 +1610,39 @@ for what_, call_, says_ in [("a row of nothing", lambda: ra.row(way_, []), "piec
         told(f"{what_} is refused", False)
     except ra.Wrong as e:
         told(f"{what_} is refused", says_ in str(e), str(e)[:90])
+# One slack makes a bent sleeve a smooth bag: it says so there, with the two that fold it. A pair of trousers takes two as well: which way is along each leg is found.
+def tube_(rings, n=72):
+    """Rings of points as a tube that is open at both ends: (middle, across, across, r) each."""
+    a = np.arange(n) * 2 * np.pi / n
+    v = np.concatenate([c + r * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * y) for c, x, y, r in rings])
+    i, j = np.meshgrid(np.arange(len(rings) - 1), np.arange(n), indexing="ij")
+    p, q = (i * n + j).ravel(), (i * n + (j + 1) % n).ravel()
+    return ra.Mesh(v, np.concatenate([np.c_[p, p + n, q], np.c_[q, p + n, q + n]])).outward()
+def limb_(deg, r, long=.5, step=.0055, over=0.):
+    """A limb that comes straight down, bent in its middle by so many degrees on a curve of 5 cm."""
+    o, c, t = [], np.zeros(3), 0.
+    for s in np.arange(-over, long + over, step):
+        d = np.float64([0, -np.sin(t), -np.cos(t)])
+        o.append((c, np.float64([1, 0, 0]), np.float64([0, -np.cos(t), np.sin(t)]), r - .03 * max(s, 0)))
+        c, t = c + d * step, min(t + step / .05, np.radians(deg)) if s > .2 else t
+    return tube_(o)
+def heard_(f):
+    ra._heard.clear()
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        try:
+            return f(), said.getvalue()
+        except ra.Wrong as e:
+            return None, f"refused: {e}"
+says_ = [heard_(lambda: limb_(d, .062).settled(on=[limb_(d, .05, over=.02)], fabric="wool", **k))[1] for d, k in ((70, {"slack": .16, "hold": .035}), (70, {"slack": (.3, .05)}), (0, {"slack": .16, "hold": .035}), (70, {"slack": .16, "hold": .8}))]
+told("a bent sleeve of one slack came out a bag, and it says what makes folds of it; not with two, nor straight, nor held", ["slack=(0.3, 0.05)" in x for x in says_] == [True, False, False, False], says_)
+def legs_(r, top=.0):
+    return ra.surface(lambda p: ra.smin(*(ra.strokes(p, [[(0, 0, .12), (0, 0, .0)], [(s * .09, 0, -.03), (s * .11, -.03, -.35), (s * .12, .08, -.72)]], [[r * 1.5, r * 1.4], [r * 1.15, r, r * .8]], .03) for s in (-1, 1)), .02), (-.3, -.25, -.62 - top), (.3, .25, .08 + top), .011)
+def open_(m):
+    c = m.v[m.f]
+    return ra.Mesh(m.v, m.f[~((np.ptp(c[..., 2], axis=1) < 1e-6) & ((c[..., 2].mean(1) < -.6) | (c[..., 2].mean(1) > .07)))])
+worn_, says_ = heard_(lambda: open_(legs_(.085)).settled(on=[legs_(.07, .03)], slack=(.3, .05)))
+told("a pair of trousers takes slack along and round without way=", worn_ is not None and "bag" not in says_, says_)
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
 t_ = np.linspace(0, 2 * np.pi, 41)
 ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]

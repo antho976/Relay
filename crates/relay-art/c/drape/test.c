@@ -53,6 +53,7 @@
 // run: corners 0
 // run: corners 1
 // run: refused
+// run: sight
 // run: taut
 // run: spoilt 75
 // run: spoilt 150 75
@@ -442,6 +443,27 @@ static int gathers(Shelf1 *s, size_t only) {
     }
     printf("gathers: %zu, %d bad\n", many, bad);
     return bad || !many;
+}
+/// Cloth inside a ball is a fault where one sees that ball there, and none where another stands over the place; cloth that lies open is seen from either side.
+static int sighted(void) {
+    Mem own;
+    mem_open(&own);
+    Mem *m = &own;
+    int bad = 0;
+    const Rag ball_ = ball(m, 24, 0.2f, 0.f, 0), flat = sheet(m, 9, 0.1f, 0.f);
+    D3s now = {0}, apart = {0};
+    for (size_t i = 0; i < flat.at.n; i++) { PUSH(m, now, wide(add(AT(flat.at, i), v3(0.f, 0.f, 0.19f)))); PUSH(m, apart, wide(add(AT(flat.at, i), v3(0.f, 0.f, 0.6f)))); }
+    V3s over = {0}, in = {0}, open = {0};
+    for (size_t i = 0; i < ball_.at.n; i++) PUSH(m, over, add(AT(ball_.at, i), v3(0.f, 0.f, 0.12f)));
+    PUSH(m, in, v3(0.f, 0.f, 0.19f));
+    PUSH(m, open, v3(0.f, 0.f, 0.6f));
+    const Mesh two[2] = {mesh_of_tris(m, ball_.at, ball_.tris), mesh_of_tris(m, over, ball_.tris)};
+    const Flags a = drape_in_sight(m, two, 1, now, flat.tris, in, true, 1), b = drape_in_sight(m, two, 2, now, flat.tris, in, true, 1), c = drape_in_sight(m, two, 1, apart, flat.tris, open, false, 1);
+    const bool one = AT(a, 0), hid = AT(b, 0), lies = AT(c, 0);
+    if (!one || hid || !lies) { printf("sunk in one ball it is %sseen, under another %sseen, in the open %sseen\n", one ? "" : "not ", hid ? "" : "not ", lies ? "" : "not "); bad++; }
+    printf("in sight: %d bad\n", bad);
+    mem_close(&own);
+    return bad;
 }
 /// A limb that comes straight down and is bent at its joint by `bend`, `off` out from its skin: rings of ROUND points, from `from` metres along it on.
 enum { ROUND_LIMB = 72, RINGS_LIMB = 112 };
@@ -842,7 +864,7 @@ static int refused(Shelf1 *s) {
         {"t", "{\"through\": [[0, 0, 1], [0, 0]], \"on\": \"ball.npz\"}", "place 1"}, {"t", "{\"through\": [[0, 0, 1], [0, 0, 1]], \"on\": \"ball.npz\"}", "are one"}, {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]]}", "on is"},
         {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]], \"on\": \"ball.npz\", \"wide\": -1}", "metres"}, {"r", "{\"path\": \"ball.npz\", \"on\": \"ball.npz\"}", "no array o"}, {"r", "{\"path\": \"rag.glb\", \"on\": \"ball.npz\"}", "is no .npz"},
         {"r", "{\"on\": \"ball.npz\"}", "path is an .npz"}, {"s", "{\"path\": \"three.npz\", \"floor\": 0.2}", NULL},
-        {"s", "{\"path\": \"pair.npz\", \"floor\": 0}", "is not one tube"},
+        {"s", "{\"path\": \"pair.npz\", \"floor\": 0}", "is no tube"},
         {"s", "{\"path\": \"hung.npz\", \"gravity\": [0, 1]}", "gravity is a number"}, {"s", "{\"path\": \"hung.npz\", \"gravity\": \"low\"}", "gravity is a number"},
     };
     int bad = 0;
@@ -953,7 +975,7 @@ int main(int n, char **of) {
     const int only = n > 2 ? atoi(of[2]) : 0;
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "sleeve") ? sleeves((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "corners") ? corners(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "sleeve") ? sleeves((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "corners") ? corners(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "sight") ? sighted() : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
     mem_close(&s.m);
     return bad;
 }
