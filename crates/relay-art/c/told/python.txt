@@ -25,7 +25,7 @@ Wear lies where things are: w = m.touched([strap], hand=.012)(maps["p"], maps["n
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 in; crumbs=.005: loose bits to 5 mm go
   again=m, only=(lo, hi): f changed only there: made anew, no seam
 Sums over places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
-  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which (a float by dice, no index): near * size is metres; scales, pits, pores; cracks, wrinkles, veins: below
+  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  -1..1 round 0, half within .22: over .54 a twentieth; ridge: 0..1   ra.cells(p, size=) near, next, which (a float by dice, no index): near * size is metres; scales, pits, pores; cracks, wrinkles, veins: below
   ra.strokes(p, [line (k, 3), ..], r=[by_point, ..] | one array for all, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under)   ra.outline(p2, [piece, hole])  drawn
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids; all but noise and cells: metres, below 0 inside
   ra.smin(a, b, .01) ra.smax  rounded. Of numbers it swells by r / 6 where a limb goes on in the next, a ring at the joint; of two functions of p (ra.melt) it does not: limb = ra.smin(f, g, .01), limb(p)

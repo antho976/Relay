@@ -2804,9 +2804,12 @@ def snout_(p):
 mouth_ = [(-.03, -.155, .01), (0, -.16, -.005), (.03, -.155, .01)]
 def mouthed_(wide, high, cell):
     ra._heard.clear()
+    ra._ragged.clear()
     said = io.StringIO()
     with contextlib.redirect_stderr(said):
-        m = ra.surface(ra.wrinkles(snout_, [mouth_], wide, high), (-.08, -.18, -.08), (.08, -.06, .08), cell)
+        for x in np.atleast_1d(cell):
+            m = ra.surface(ra.wrinkles(snout_, [mouth_], wide, high), (-.08, -.18, -.08), (.08, -.06, .08), float(x))
+        ra._raggedly()
     n = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]])
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
     e, t = np.sort(np.concatenate([m.f[:, :2], m.f[:, 1:], m.f[:, [2, 0]]]), 1), np.tile(np.arange(len(m.f)), 3)
@@ -2820,6 +2823,9 @@ told("a mouth line .007 wide on cells of 2 mm is clean, without a word", keen_ <
 for wide_, high_, word_ in ((.006, .0048, "ragged"), (.01, -.004, "ridge"), (.006, .001, "")):
     says_ = mouthed_(wide_, high_, .0028)[0]
     told(f"a line {wide_} wide, {high_} high: {word_ or 'no word'}", word_ in says_ if word_ else "wrinkles" not in says_, says_[:300])
+# Two cells wide it is ragged only where it is steep; and made again on finer cells, as a head is that takes the place of the rough one, nothing of the rough one is said.
+told("a shallow line two cells wide is no fault, a steep one is", ["ragged" in mouthed_(.0045, x, .0028)[0] for x in (.0021, .0036)] == [False, True])
+told("nor is a narrow one that is made on finer cells too", ["ragged" in mouthed_(.0045, .0036, x)[0] for x in ((.0028, .0014), (.0014, .0028), .0028)] == [False, False, True])
 # A check that finds nothing says what it has not judged, and where that is to be seen; the two pictures outlive the file that was there for one call.
 def quiet_(f):
     ra._heard.clear()

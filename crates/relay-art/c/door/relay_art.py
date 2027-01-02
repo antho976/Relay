@@ -3059,6 +3059,7 @@ class Mesh:
         path = os.fspath(path)
         if not path.endswith(".glb"):
             raise Wrong(f"{path} is to end with .glb")
+        _raggedly()
         stem = path[:-4]
         if self.sways and not stem.startswith(_FOLDER + "/"):
             alone, mats, far = _own_stuffs(self, mats, far)
@@ -3294,6 +3295,7 @@ class Mesh:
 
     def check(self, mats=None, **options):
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
+        _raggedly()
         def one(p):
             self.told = a = _Seen(ask("check", path=p, **options))
             _sheets(a, os.path.basename(p)[:-4])
@@ -3314,6 +3316,7 @@ class Mesh:
             raise Wrong("before= and near=[px, py] are of the last look, and a mesh with no name has none", 'the same name each time: look(name="SM_Bell", before=True)')
         if name is not None and (not name or os.path.basename(name) != name):
             raise Wrong(f"name={name!r}: a name such as SM_Bell, of no folder")
+        _raggedly()
         rel = _path(".glb", "SM_" if self.bones is None else "SK_") if name is None else f"{_FOLDER}/{name}.glb"
         stem = os.path.basename(rel)[:-4]
         try:
@@ -3349,6 +3352,7 @@ class Mesh:
         A picture is as high as the thing is from there: a list of views comes as one picture, and high=900 gives each so many rows, to be joined by np.concatenate([..], 1)."""
         if isinstance(options.get("camera"), os.PathLike):
             options["camera"] = os.fspath(options["camera"])
+        _raggedly()
         high, options = options.get("high"), {k: x for k, x in options.items() if k != "high"}
         if high is not None and not (isinstance(high, (int, np.integer)) and 64 <= high <= 2048):
             raise Wrong(f"view: high is {high!r}, and it is how many rows the picture gets, 64 to 2048")
@@ -3448,8 +3452,21 @@ def _missed(size, cell):
                    f"Fix: move it in, or make it larger, by more than that")
 
 
+_ragged = {}                     # of each drawn wrinkle too narrow for its cells: what to say of it, and where it was made; None: told, or made on finer cells too, as a head is beside the rough body that is cut away under it
+
+
+def _raggedly():
+    for k, x in _ragged.items():
+        if x:
+            _ragged[k] = None
+            if x[0] not in _heard:
+                _heard.add(x[0])
+                print(f"relay_art{', ' if x[1] else ''}{x[1]}: {_short(x[0])}", file=sys.stderr, flush=True)
+
+
 @atexit.register
 def _at_end():
+    _raggedly()
     wrong = [x for x in _misses.values() if x is not True]
     _misses.clear()
     if wrong:
@@ -4826,7 +4843,7 @@ def _too_thin(who, size, p, way, step):
 
 
 def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
-    """Smooth noise at places p (.., 3) or (.., 2), as float32: round 0, a third to either side, seldom over 1. size: metres of its largest lumps, or one a column, drawn out:
+    """Smooth noise at places p (.., 3) or (.., 2), as float32, -1 .. 1 and NOT 0 .. 1: half of it lies within .22 of 0, a twentieth over .54, next to none over 1; for 0 .. 1: .5 + .5 * it. size: metres of its largest lumps, or one a column, drawn out:
     (.01, .01, .2). octaves: each half as large as the one before it and `rough` times as strong. ridge: 0 .. 1 instead, sharp crests at 1."""
     if isinstance(p, tuple) and len(p) in (2, 3) and any(np.ndim(x) for x in p):        # (along, 0, 0): a column each, a number for all
         p = np.stack(np.broadcast_arrays(*(np.asarray(x, np.float64) for x in p)), -1)
@@ -6083,13 +6100,18 @@ class carve:
                 k, r = int(o["start"][i]), min(1.2 * cell / max(float(np.median(self._laid[i][2])), 1e-12), .5)
                 y = _line_kinds(r)["wrinkles"][1]
                 wide, high = float(np.max(self._laid[i][2])) / 1.6, float(np.max(np.abs(self._laid[i][3])))
-                thin += [(wide, high, i)] if wide < 2.6 * cell and high > .7 * cell else []
+                # How far it is off between the cells' points, measured on lines of 1.4 to 6 cells, times how steep it is: below .046 a near picture shows none of it.
+                line = (self._laid[i][0][len(self._laid[i][0]) // 2].round(3).tolist(), float(f"{wide:.2g}"), float(f"{high:.2g}"))
+                if .11 * (1.75 * cell / wide) ** 1.5 * high / wide > .046 and wide < 2.6 * cell:
+                    thin.append((wide, high, line))
+                else:
+                    _ragged[repr(line)] = None
                 section[k:k + len(y)] = y * np.sign(section[k + len(y) // 2])
             self._soft = o, cell, {**o, "section": section}
             if thin:
-                wide, high, i = min(thin)
-                _shown({"wrong": [f"wrinkles: a line {wide * 1e3:.2g} mm wide and {high * 1e3:.2g} deep, round {self._laid[i][0][len(self._laid[i][0]) // 2].round(3).tolist()}, is {wide / cell:.2g} cells of surface() wide: its "
-                                  f"rolls come out ragged. Fix: wide={3 * cell:.2g}, or cell={wide / 3:.2g} and fewer() after, or finer lines into the picture: low.dented(c.high(maps[\"p\"]))"]})
+                wide, high, line = min(thin, key=lambda x: x[:2])
+                _ragged.setdefault(repr(line), (f"wrinkles: a line {wide * 1e3:.2g} mm wide and {high * 1e3:.2g} deep, round {line[0]}, is {wide / cell:.2g} cells of surface() wide: its "
+                                                f"rolls come out ragged. Fix: wide={3 * cell:.2g}, or cell={wide / 3:.2g} and fewer() after, or finer lines into the picture: low.dented(c.high(maps[\"p\"]))", _whence()[1]))
         return self._soft[2]
 
 
