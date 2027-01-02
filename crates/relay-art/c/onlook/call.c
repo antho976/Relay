@@ -7,7 +7,7 @@
 #include "view/folder.h"
 #include "view/view.h"
 
-enum { WHOLE = 460, CLOSE = 700, LESS = 460, WIDE = 1560, HEAD = 9, KEPT = 64, WORST = 5, GREAT = 3 };
+enum { WHOLE = 460, CLOSE = 700, LESS = 460, WIDE = 1560, HEAD = 9, KEPT = 64, WORST = 5, GREAT = 3, LEAST = 3000 };
 typedef struct { size_t x, y, w, h; OnlookEye eye; } Shown;           // a panel of a sheet that can be clicked in
 LIST(Shown, Showns);
 typedef struct { const char *key; OnlookEye eye; } Stood;
@@ -416,10 +416,12 @@ static Doc *look(Onlook *o, const Json *req) {
     onlook_lap(o, "version kept");
     const Json *both = json_get(req, "sheets");
     OnlookReach reach = {0};
-    if (both->kind != JSON_NULL && both->kind != JSON_TRUE && both->kind != JSON_FALSE && !reach_read(both, &reach)) return folder_fail(m, "sheets is true, or from how many metres it is first seen and how near one comes: [4, .5]");
-    if (both->kind == JSON_TRUE || reach.seen > 0.f) {
+    if (both->kind != JSON_NULL && both->kind != JSON_TRUE && both->kind != JSON_FALSE && !json_is(both, "new") && !reach_read(both, &reach)) return folder_fail(m, "sheets is true, or from how many metres it is first seen and how near one comes: [4, .5]");
+    // `new`, as `check` asks: nothing of a file they were made of already, or of a trial of some few triangles.
+    if (both->kind == JSON_TRUE || json_is(both, "new") || reach.seen > 0.f) {
         Past past = past_of(m, root, rel);
         Doc *v = stuff_doc_object(m);
+        if (json_is(both, "new") && (a->body.mesh->corners.n < LEAST || !strcmp(past.sheets, key_said(m, a)))) return v;
         if (reach.seen > 0.f) past.reach = reach;
         if (!sheets(o, a, rel, &past, v) || !past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why);
         if (stages) stages_said(o, v);
@@ -614,7 +616,7 @@ static Doc *look(Onlook *o, const Json *req) {
     if (none) stuff_doc_set(m, v, "before", stuff_doc_text(m, "there is none yet: this is the first version seen"));
     if (first.traced) stuff_doc_set(m, v, "lit", stuff_doc_text(m, SAY("%s light: a rough grey of 128 comes out about %u, %u on its lit side%s", onlook_lights[lit], SPOT(onlook_greys, lit)[0], onlook_greys[lit][1], clean ? "" : a->glass || a->glassy ? "; quick and smoothed: fine grain is lost, and dots in glass are the picture's own (clean=true has fewer)" : "; quick and smoothed, fine grain is lost: clean=true")));
     // Unasked, once for every file that is another: to a maker who looks at all of it in the usual way.
-    if (both->kind == JSON_NULL && !nears.n && !n && !photo.path && !b && json_get(req, "show")->kind == JSON_NULL && a->body.mesh->corners.n >= 3000 && strcmp(past.sheets, file)) { if (!sheets(o, a, rel, &past, v) || !past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why); }
+    if (both->kind == JSON_NULL && !nears.n && !n && !photo.path && !b && json_get(req, "show")->kind == JSON_NULL && a->body.mesh->corners.n >= LEAST && strcmp(past.sheets, file)) { if (!sheets(o, a, rel, &past, v) || !past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why); }
     if (stages) stages_said(o, v);
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     if (json_get(req, "inline")->kind == JSON_TRUE) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));

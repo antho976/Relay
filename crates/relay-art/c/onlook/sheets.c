@@ -14,10 +14,11 @@ bool onlook_bare(const OnlookModel *a) {
     for (size_t i = 0; i < a->lit.n; i++) if (a->lit.p[i].color_map.of || a->lit.p[i].normal_map.of) return false;
     return true;
 }
-/// A player standing before it a little to its left: at a thing as large as themselves their eye is 1.65 m over the ground, down on a small one they look.
+/// A player standing before it a little to its left: at a thing as large as themselves their eye is 1.65 m over the ground, down on a small one they look. What is seen from less than a metre
+/// is in their hands, its front away from them.
 static V3 stands(const OnlookModel *a, float far, float turn) {
     const V3 mid = mul(add(a->lo, a->hi), .5f);
-    if (a->big < 1.2f) return add(mid, mul(sight_toward(turn, 35.f), far));
+    if (a->big < 1.2f) return add(mid, mul(sight_toward(far < 1.f ? 180.f - turn : turn, 35.f), far));
     V3 o = add(mid, mul(sight_toward(turn, 0.f), far));
     o.c[2] = a->lo.c[2] + 1.65f;
     return o;
@@ -95,6 +96,30 @@ SeePaper onlook_stranger(Onlook *o, const OnlookModel *a, const OnlookModel *b, 
     onlook_lap(o, "whole sheet");
     return p;
 }
+/// Of a body what is in a picture or round it: its shadows are then as fine as the picture, and what hangs far over it does not darken it.
+static BodyOf round_it(Mem *m, const BodyOf *b, const SeeCam *cam, V3 at, float wide, Mesh *own) {
+    const Mesh *s = b->mesh;
+    Flags keep = {0};
+    BodyOf o = *b;
+    o.part = (Ids){0};
+    for (size_t t = 0; t < s->corners.n / 3; t++) {
+        const Tri3 q = review_tri(s, t);
+        V2 lo = {{9.f, 9.f}}, hi = {{-9.f, -9.f}};
+        bool is = false, behind = false;
+        for (int c = 0; c < 3; c++) {
+            is |= len(sub(q.p[c], at)) < 1.2f * wide;
+            if (see_far(cam, q.p[c]) < 1e-4f) { behind = true; continue; }
+            const V2 p = see_at(cam, q.p[c]);
+            for (int k = 0; k < 2; k++) { lo.c[k] = leastf(lo.c[k], p.c[k]); hi.c[k] = mostf(hi.c[k], p.c[k]); }
+        }
+        is |= behind ? hi.c[0] > -1.f : lo.c[0] < 1.f && lo.c[1] < 1.f && hi.c[0] > 0.f && hi.c[1] > 0.f;
+        PUSH(m, keep, is);
+        if (is) PUSH(m, o.part, AT(b->part, t));
+    }
+    *own = mesh_keep(m, s, keep);
+    o.mesh = own;
+    return o;
+}
 SeePaper onlook_closest(Onlook *o, const OnlookModel *a, OnlookReach r, Doc *said) {
     // Two ninths of a screen that shows 80 degrees across.
     const float wide = .37f * r.near;
@@ -112,7 +137,13 @@ SeePaper onlook_closest(Onlook *o, const OnlookModel *a, OnlookReach r, Doc *sai
         light.clean = true;
         BodyOf b = a->body;
         if (bare) { b = a->form; b.painted = true; b.looks = a->clay; light = SEE_CLAY; }
+        light.key = 1.4f;
+        Mem own;
+        Mesh part;
+        mem_open(&own);
+        b = round_it(&own, &b, &cam, q->at, wide, &part);
         const SeePhoto is = see_photo(m, &b, b.mesh, &cam, size, 2, light, o->with->threads);
+        mem_close(&own);
         see_put(&p, &is, x, y + SIGHT_HEAD);
         see_say(&p, SAY("%.*s", PATCH / 4, strchr(line, ']') ? strchr(line, ']') + 2 : line), (int64_t)x + 1, (int64_t)y + 1, 1, INK);
         see_say(&p, letter, (int64_t)x + 4, (int64_t)y + SIGHT_HEAD + 4, 4, INK);

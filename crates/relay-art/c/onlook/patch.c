@@ -200,16 +200,14 @@ OnlookPatches onlook_patches(Onlook *o, const OnlookModel *a, V3 from, float wid
     OnlookPatches out = {0};
     Flags may = {0};
     const V3 mid = mul(add(a->lo, a->hi), .5f), d = sub(a->hi, a->lo);
-    size_t facing = 0;
-    // What is a fair part of its picture, lies over the ground it stands on, and looks to where the player is; where hardly any does, it need not.
+    // First what is a fair part of its picture, lies over the ground it stands on, and looks to where the player is; where none is left, what need not.
     for (size_t i = 0; i < all.n; i++) {
         const OnlookPatch *p = &all.p[i];
         const bool is = p->there > .5f && (a->big < 1.2f || p->at.c[2] - a->lo.c[2] > .12f), to = dot(unit(sub(p->eye.from, p->at)), unit(sub(from, p->at))) > .35f;
         PUSH(m, may, (uint8_t)(is ? to ? 2 : 1 : 0));
-        facing += is && to;
     }
-    const uint8_t least_ = facing > 24 ? 2 : facing ? 1 : 0;
-    for (size_t k = 0; k < sizeof PLAN / sizeof *PLAN; k++) for (OnlookKind why = PLAN[k];; why = PATCH_MEET) {
+    for (size_t k = 0; k < sizeof PLAN / sizeof *PLAN; k++) for (int go = 0, least_ = 2; least_ >= 0; go++) {
+        const OnlookKind why = go % 2 ? PATCH_MEET : SPOT(PLAN, k);
         const OnlookPatch *best = NULL;
         float worst = why == PATCH_NAMED ? .1f : why == PATCH_TONE ? .3f : -FLT_MAX;
         for (size_t i = 0; i < all.n; i++) {
@@ -222,7 +220,8 @@ OnlookPatches onlook_patches(Onlook *o, const OnlookModel *a, V3 from, float wid
             if (free_) { best = p; worst = is; }
         }
         if (best) { PUSH(m, out, *best); out.p[out.n - 1].why = why; }
-        if (best || why == PATCH_MEET) break;
+        if (best) break;
+        least_ -= go % 2;
     }
     return out;
 }

@@ -5,6 +5,7 @@
 #include "service/effect.h"
 #include "solid/sculpt.h"
 #include "photo/photo.h"
+#include <strings.h>
 
 /// A recipe's checks, one line per asset that passes.
 static Tree *line(Mem *m, const BuiltOne *o, const CheckRules *rules, const CheckSaid *c) {
@@ -208,7 +209,13 @@ Tree *duty_do_check(Duty *a) {
     const char *rel = duty_said(a, a->req, "path");
     if (!rel) rel = duty_said(a, a->req, "recipe");
     if (!rel) return WRONG(a, "check needs path");
-    if (duty_figure_file(rel)) return duty_probed(a, rel);
+    if (duty_figure_file(rel)) {
+        Tree *v = duty_probed(a, rel), *more;
+        const size_t n = strlen(rel);
+        // What no check can judge is laid before whoever asked for one, once for each new file.
+        if (v && n > 4 && !strcasecmp(rel + n - 4, ".glb") && jot_get(a->req, "sheets")->kind != JSON_FALSE && (more = duty_sheets(a, rel))) for (size_t i = 0; i < more->n; i++) jot_set_text(a->m, v, more->p[i].key, more->p[i].is);
+        return v;
+    }
     static const char *const FILES[] = {"beside", "size", "more", "high", "px"};
     for (int i = 0; i < 5; i++) if (jot_get(a->req, FILES[i])->kind != JSON_NULL) return WRONG(a, "%s is asked of a model's file (.glb, .gltf); export the recipe and check what it wrote", FILES[i]);
     return build(a, rel);
