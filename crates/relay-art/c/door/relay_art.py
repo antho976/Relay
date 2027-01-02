@@ -527,6 +527,17 @@ def _forgotten(stem):
                 _gone([os.path.join(os.path.abspath(d), x)])
 
 
+def _sheets(told, stem=None):
+    """The two pictures to judge it by, all of it and its nearest places, where they are found again after a file `stem` that was there for one call; and a line that they are there."""
+    for k in ("whole", "nearest") if "whole" in told else ():
+        if stem is not None:
+            was, told[k] = told[k], f".relay-art/look/SM_Mesh-{'whole' if k == 'whole' else 'near'}.png"
+            os.replace(_real(was), _real(told[k]))
+    if "whole" in told and (x := f"not judged by any check: {told['unjudged']}: {told['whole']} {told['nearest']}") not in _heard:
+        _heard.add(x)
+        print("relay_art:", x, file=sys.stderr, flush=True)
+
+
 def _leans(normal):
     """A normal picture as a look takes it: none where it leans nowhere, for that does nothing and costs as much as another."""
     x = normal[..., :3].reshape(-1, 3)
@@ -3189,6 +3200,7 @@ class Mesh:
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
         def one(p):
             self.told = a = _Seen(ask("check", path=p, **options))
+            _sheets(a, os.path.basename(p)[:-4])
             # Of what has bones the body, what it is as a shape, and each clip have lists of their own.
             all_ = [(c.get("clip"), x) for c in (a, a.get("shape") or {}, *a.get("clips", [])) for x in c.get("findings", [])]
             all_.sort(key=lambda x: not (x[1].startswith("ERROR ") if isinstance(x[1], str) else x[1].get("severity") == "error"))
@@ -3200,7 +3212,8 @@ class Mesh:
 
     def look(self, view=None, mats=None, name=None, **options):
         """A quick look at all of it, (h, w, 3) uint8, lit and as clay: view "front" "3/4" "below" [turn, tilt] or a list; near= show= light= size= photo= as `look` takes them. What is
-        wrong with it is said, and in told["wrong"]. name="SM_Bell": one that is known again, so its cameras stay, and before=True lays the last look beside."""
+        wrong with it is said, and in told["wrong"]. name="SM_Bell": one that is known again, so its cameras stay, and before=True lays the last look beside.
+        sheets=[4, .5]: two pictures instead, all of it as a stranger sees it from 4 m, bare and black, over how it was before (with a name), and the eight places to judge at .5 m."""
         if name is None and (options.get("before") or np.shape(options.get("near")) == (2,) and not isinstance(options["near"][0], str)):
             raise Wrong("before= and near=[px, py] are of the last look, and a mesh with no name has none", 'the same name each time: look(name="SM_Bell", before=True)')
         if name is not None and (not name or os.path.basename(name) != name):
@@ -3221,6 +3234,9 @@ class Mesh:
             except Wrong as e:
                 raise Wrong(e.why, "that is an option of m.view(), the picture alone: overlay= clip= time= across= size=" if "no option" in e.why or e.why.startswith("size is") else e.fix) from None
             self.told = _Seen(_shown({**a, "wrong": [_turn_words(x.replace(stem, "SM_Mesh") if name is None else x) for x in (*own, *a.get("wrong", ()))]}))
+            _sheets(self.told, stem if name is None else None)
+            if "path" not in a:             # sheets=: those two alone
+                return picture(self.told["whole"]), picture(self.told["nearest"])
             seen = picture(a["path"])
             if name is None:
                 del self.told["path"]       # it is gone at once
