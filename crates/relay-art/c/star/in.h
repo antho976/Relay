@@ -64,7 +64,7 @@ struct StarBook { const char *name; Text text; uint32_t *line_at; size_t line_n;
 // ---- one run
 struct Star {
     Mem *mem; StarRules rules;
-    StarWrong wrong; bool failed, plain;     // plain: the words are the reader's own, a place is known
+    StarWrong wrong; bool failed, plain, spent;   // plain: the words are the reader's own, a place is known; spent: its time or its room is used up, which nobody may forgive
     char *room; size_t left, used;           // the room that is given out next; what was asked for in all
     const char *floor;                       // the stack must stay above this
     size_t steps, work; double until;

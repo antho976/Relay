@@ -253,6 +253,7 @@ static const char *const ENDLESS[] = {
     "list(range(1 << 31 - 1))", "sorted(range(100000000))", "\"%s\" % ((\"a\" * 1000000,) * 100)", "\",\".join([\"abc\" * 100000] * 100000)", "\"a\".replace(\"\", \"b\" * 1000000).replace(\"b\", \"c\" * 1000000)", "\"{0}{0}{0}{0}\".format(\"a\" * 3000000)", "str(1 << 3000000)", "int(\"9\" * 3000000)", "print(-(1 << 63) // -1, -(1 << 63) % -1, abs(-(1 << 63)), -(-(1 << 63)))",
     "x = [1, 2, 3]\nfor i in x: x.append(i)", "x = {1: 2}\nfor i in x: x[i + 1] = 1", "def f(*a): return f(*a, *a)\nf(1)", "def f(*a): return f(1, *a)\nf(1)", "any([1 // 0])", "sorted([3, 1, 2], key=lambda x: sorted([1], key=lambda y: x // 0))", "map(lambda x: map(lambda y: y, range(100000000)), range(100))", "zip(*([range(1000000)] * 1000))",
     "max(range(1000000000))", "x = \"a\" * 100000\n[x.find(\"b\") for i in range(100000)]", "x = {i: i for i in range(100000000)}", "a = [[]] * 1000000\na == list(a)", "x = \"\\u00e9\" * 1000000\n[x[-1] for i in range(1000000)]", "partial(partial, partial)(partial)()", "x = [0]\nx[0] = x\nx[0][0][0] += [1]\nsorted([x, x])", "json.decode(\"[\" * 1000000)", "dir(1 << 80)", "\"x\".elems()[0]", "getattr([], \"append\")(getattr)",
+    "sorted([[0] * 1000000] * 7817)", "sorted([\"a\" * 10000000] * 7817)", "x = [0] * 1500000\ny = [0] * 1500000\n[x == y for i in range(3000)]",
     "[1].index([\"\\u00e9\"] * 100000)",                    // the reason repeats it
 };
 /// What there is no room for ends there, whatever time it may have.

@@ -361,11 +361,13 @@ FN(f_round) {
     return star_num(isfinite(o) ? o : x);
 }
 typedef struct { Star *s; bool back, had; StarWrong last; } Sort;
-/// Whether x comes before y. What cannot be compared is told after all, and of several the last: as the Rust's sort does it.
+/// Whether x comes before y. What cannot be compared is told after all, and of several the last: as the Rust's sort does it. Time or room that is used up ends
+/// it: forgiven here, each of a million comparisons would go on until it was told once more.
 static bool before(Sort *o, const Pair *x, const Pair *y) {
     int is = 0;
+    if (o->s->spent) return false;
     if (x->value.kind == V_INT && y->value.kind == V_INT) return o->back ? x->value.i > y->value.i : x->value.i < y->value.i;
-    if (!star_in_order(o->s, x->value, y->value, &is)) { o->had = true; o->last = o->s->wrong; o->s->failed = false; return false; }
+    if (!star_in_order(o->s, x->value, y->value, &is)) { if (!o->s->spent) { o->had = true; o->last = o->s->wrong; o->s->failed = false; } return false; }
     return o->back ? is > 0 : is < 0;
 }
 FN(f_sorted) {
@@ -383,6 +385,7 @@ FN(f_sorted) {
     for (size_t from = 0; from < n; from += 20) {
         size_t to = from + 20 < n ? from + 20 : n;
         for (size_t i = from + 1; i < to; i++) { Pair v = x[i]; size_t j = i; for (; j > from && before(&o, &v, &x[j - 1]); j--) x[j] = x[j - 1]; x[j] = v; }
+        if (!star_in_tock(s, 1 + (to - from) / 4)) return WRONG;
     }
     for (size_t w = 20; w < n && !o.had; w *= 2) {
         for (size_t from = 0; from < n; from += 2 * w) {
