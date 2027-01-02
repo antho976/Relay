@@ -2102,6 +2102,11 @@ class Mesh:
                 by["ties"] = np.array([[*at, *way, r, *(more + [r, 3 * r][len(more):])] for at, way, r, *more in tie], np.float64).reshape(-1, 9)
             except (TypeError, ValueError):
                 raise Wrong("settled: tie= is no list of ties", "[((x, y, z), (1, 0, 0) along what it goes round, r), ..]: metres; then how wide it is, and from how far it takes hold") from None
+        if "rest" in by and len(self.f) and (flat := by["rest"][self.f] if by["rest"].shape == (len(self.v), 2) else by["rest"] if by["rest"].shape == (len(self.f), 3, 2) else None) is not None:
+            long, cut = (np.linalg.norm(np.diff(_f64(x), axis=1), axis=2) for x in (self.v[self.f], flat))
+            much = float(np.median(cut[long > 0] / long[long > 0])) if (long > 0).any() else 1
+            if much > 12:       # a hundred times as much cloth never comes to rest
+                raise Wrong(f"settled: rest= is cut {much:.3g} times as large as the cloth is laid, and for gathers it is 1.5 to 3 times as wide", "metres: rest / 100 if they are centimetres, rest / 1000 if millimetres")
         a = ask("settle", path=npz(**self._arrays(), **by), on=on, **{k: v for k, v in options.items() if k not in by})
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
@@ -5823,6 +5828,19 @@ def cords(lines, r, on=(), wide=0, pin=None, slack=0, stiff=1, grip=.5, press=.0
         for j in x:
             stays[first[i] + j % len(lines[i])] = 1
     meshes = [on] if isinstance(on, Mesh) else list(on)
+    for i, x in enumerate(lines):
+        # Deep inside, there is no end to how it is pushed out: a body in centimetres, or a line through its middle.
+        free = x[stays[first[i]:first[i] + len(x)] == 0]
+        for m in meshes if len(free) else ():
+            p = free[np.linspace(0, len(free) - 1, min(len(free), 16)).astype(np.int64)]
+            if not ((p > m.v.min(0)).all(1) & (p < m.v.max(0)).all(1)).any():
+                continue
+            way = np.repeat(np.float32([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]), len(p), 0)
+            a = ask("rays", path=npz(o=np.float32(np.tile(p, (6, 1))), d=way), on=[m.copy(uv=None, n=None, c=None)])["arrays"]
+            t = np.where((a["body"].reshape(-1) >= 0) & (np.einsum("ij,ij->i", a["n"], way) > 0), a["t"].reshape(-1), 0).reshape(6, -1).min(0)
+            if np.median(t) > max(150 * r[i], .05):
+                size = float(np.linalg.norm(np.ptp(m.v, axis=0)))
+                raise Wrong(f"cords: line {i} lies {np.median(t):.3g} m deep inside of {', '.join(m.mats)}, {size:.3g} m from end to end, and a cord is {2 * r[i]:.2g} m thick", "metres: a mesh in centimetres is m.move(scale=.01)" if size > 10 else "lay it round the thing, near its skin, and not through its middle")
     a = _job("cords", [dict(at=np.concatenate(lines), first=first, pin=stays, r=r, wide=wide, slack=slack), *({"v": m.v, "f": m.f} for m in meshes)], stiff=stiff, grip=grip, press=press)
     return _Cords(a["arrays"], r, wide, one, _shown({k: a[k] for k in ("wrong",) if k in a}))
 

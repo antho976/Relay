@@ -2595,7 +2595,10 @@ told("a thick cord has more sides", many_ == [8, 10, 16], many_)
 for cell_ in (.02, .01):
     bar_h = ra.surface(lambda p: np.maximum(ra.strokes(p, [np.array([(0, -.5, .8), (0, .5, .8)])], r=.16), -p[:, 0]), (-.05, -.8, .5), (.3, .8, 1.1), cell_).mirror("x", weld=True)
     e_ = np.unique(np.sort(np.concatenate([bar_h.f[:, [0, 1]], bar_h.f[:, [1, 2]], bar_h.f[:, [2, 0]]]), 1), axis=0, return_counts=True)[1]
-    told(f"a half by a field is mirrored to one skin, cells of {cell_}", (e_ == 2).all() and not (np.abs(bar_h.v[bar_h.f][:, :, 0]) < 1e-3).all(1).any() and bar_h.v[np.abs(bar_h.v[:, 0]) < 1e-4, 2].max() > .959, (int((e_ != 2).sum()),))
+    x_ = bar_h.v[bar_h.f].astype(float)
+    n_ = np.cross(x_[:, 1] - x_[:, 0], x_[:, 2] - x_[:, 0])
+    wall_ = (np.abs(x_[:, :, 0]) < cell_ / 3).all(1) & (np.abs(n_[:, 0]) > .8 * np.linalg.norm(n_, axis=1))
+    told(f"a half by a field is mirrored to one skin, cells of {cell_}", (e_ == 2).all() and np.linalg.norm(n_[wall_], axis=1).sum() < 1e-3 and bar_h.v[np.abs(bar_h.v[:, 0]) < 1e-4, 2].max() > .959, (int((e_ != 2).sum()),))
 
 # A door that slides through a thin post it touches at the start: in it no deeper than half of the post, and out of it behind it.
 lamp_ = [ra.solid.lathe([(0, 0), (.06, 0), (.06, .02), (.045, .03), (0, .03)], mat="Iron"), ra.solid.lathe([(0, .16), (.045, .16), (.06, .17), (.02, .2), (0, .2)], mat="Iron"), ra.solid.cyl(.003, .14, at=(.045, 0, .095), mat="Iron").around(4)]
@@ -2620,5 +2623,18 @@ with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.St
     wide_, sized_, fine_ = ra.face(set_(.1)), ra.face(set_(.1), ball=.012), ra.face(set_(.063), ball=.012)
 told("eyes 100 mm apart are told of", any("pupil" in x for x in wide_) and not any("pupil" in x for x in fine_), (wide_, fine_))
 told("and the eyes are to move, not the balls to grow", any("nearer together, and the balls" in x for x in sized_) and not any("eyeball's width" in x for x in sized_), sized_)
+
+# What would never end is told at once, before it starts.
+flag_ = ra.Mesh(np.float32([(x, 0, z) for z in np.linspace(1, 2, 20) for x in np.linspace(0, 1, 20)]), np.array([t for i in range(19) for j in range(19) for t in ((i * 20 + j, i * 20 + j + 1, i * 20 + j + 21), (i * 20 + j, i * 20 + j + 21, i * 20 + j + 20))]), mat="Flag")
+ring_ = [(.11 * np.cos(a), .11 * np.sin(a), 0) for a in np.linspace(0, 2 * np.pi, 9)]
+for what_, make_, word_ in (("cloth cut in centimetres", lambda: flag_.settled(pin=np.arange(380, 400), rest=flag_.v[:, [0, 2]] * 100), "centimetres"), ("a cord deep in a body in centimetres", lambda: ra.cords(ring_, .002, on=[ball(40, (10,) * 3)]), "scale=.01"),
+                            ("a cord through a thing's middle", lambda: ra.cords(ring_, .002, on=[ball(40, (.5,) * 3)]), "near its skin")):
+    t_ = time.time()
+    try:
+        make_()
+        said_ = ""
+    except ra.Wrong as e:
+        said_ = str(e)
+    told(what_ + ": refused at once", word_ in said_ and time.time() - t_ < 5, said_[:200])
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
