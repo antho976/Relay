@@ -2307,9 +2307,16 @@ told("fewer(error=) lays nothing through a thin board", all(x < had + .0005 for 
 many_2 = ra.solid.box((.1, .07, .03))
 many_2 = ra.Mesh(np.concatenate([many_2.v + [.2 * (i % 30), .2 * (i // 30), 0] for i in range(900)]), np.concatenate([many_2.f + i * len(many_2.v) for i in range(900)])).normals()
 with contextlib.redirect_stderr(io.StringIO()):
-    wide_, close_, few_ = many_2.unwrap(4096), many_2.unwrap(4096, margin=4), ball().unwrap(4096)
-told("what eats a picture of many small pieces", "pixels between two" in str(wide_.told.get("wrong")) and "margin=4" in str(wide_.told["wrong"]) and "wrong" not in close_.told and "wrong" not in few_.told, (wide_.told, close_.told))
-told("and a small margin is a small one", close_.told["px_per_m"] > 1.25 * wide_.told["px_per_m"] and close_.told["coverage"] > .6, (wide_.told, close_.told))
+    wide_, close_, few_ = many_2.unwrap(4096), many_2.unwrap(4096, margin=8), ball().unwrap(4096)
+told("what eats a picture of many small pieces", "pixels between two" in str(wide_.told.get("wrong")) and "margin=8" in str(wide_.told["wrong"]) and "wrong" not in close_.told and "wrong" not in few_.told, (wide_.told, close_.told))
+told("and a small margin is a small one", close_.told["px_per_m"] > 1.15 * wide_.told["px_per_m"] and close_.told["coverage"] > 1.3 * wide_.told["coverage"], (wide_.told, close_.told))
+near_ = []
+high_ = many_2.copy(c=np.repeat(np.random.default_rng(1).integers(0, 2, (900, 1)) * np.ones((1, 3)), len(many_2.v) // 900, 0))
+for margin_ in (8, 3):
+    with contextlib.redirect_stderr(io.StringIO()) as x:
+        many_2.unwrap(4096, margin=margin_).bake(high_, 4096, want="normal color")
+    near_.append(x.getvalue())
+told("what unwrap advises the bake takes without a word, and less it does not", "apart, along" not in near_[0] and "apart, along" in near_[1], [x[:400] for x in near_])
 # A file with a lid and a flap on pivots of their own: one line says that one pose is judged. Not of a lid alone, nor of a solid.
 def pivoted_(names):
     import struct
@@ -2376,6 +2383,12 @@ off_ = [l - (0, .002, 0) for l in on_]
 says_, got_ = heard(lambda: ra.strokes(flank_, off_, r=.0002))
 told("lines off the skin are told, with how far", " of 40 lines lie " in says_ and "on=True" in says_, says_[:200])
 says_, laid_ = heard(lambda: ra.strokes(flank_, off_, r=.0002, on=True))
+dice_ = np.random.default_rng(5)
+strewn_ = [flank_[i, j] + np.linspace(-.006, .006, 2)[:, None] * ra._unit(w) for (i, j), w in zip(dice_.integers(40, 360, (60, 2)), dice_.normal(size=(60, 3)))]
+fingers_ = [np.array([(x, -.065, -.03), (x + .002, -.070, 0), (x, -.068, .03)]) for x in np.linspace(-.035, .035, 10)]
+bones_ = [np.stack([np.full(5, x), -np.sqrt(.06 ** 2 - x ** 2) + np.full(5, .006), np.linspace(-.04, .04, 5)], 1) for x in np.linspace(-.03, .03, 9)]
+told("tubes beside a skin and in it, and marks strewn through it: no word", not any(heard(lambda: ra.strokes(flank_, l, r=r))[0] for l, r in ((strewn_, .0004), (fingers_, .0036), (bones_, .005))),
+     [heard(lambda: ra.strokes(flank_, l, r=r))[0][:150] for l, r in ((strewn_, .0004), (fingers_, .0036), (bones_, .005))])
 told("on=True lays them on it, and nothing is said", not says_ and .8 < (laid_ < .0005).mean() / (ra.strokes(flank_, on_, r=.0002) < .0005).mean() < 1.2 and (laid_ < .0005).mean() > 5 * (got_ < .0005).mean(), f"{says_[:99]} {(laid_ < .0005).mean():.4f} {(got_ < .0005).mean():.4f} {(ra.strokes(flank_, on_, r=.0002) < .0005).mean():.4f}")
 told("lines on the skin, and lines meant off it: silent", not heard(lambda: ra.strokes(flank_, on_, r=.0002))[0] and not heard(lambda: ra.strokes(flank_, off_, r=.0002, on=False))[0] and not heard(lambda: ra.strokes(flank_, [l - (0, .05, 0) for l in on_]))[0])
 # Radii for all points of all lines in one array are as good as one array a line, with a section too; what fits neither is told how it is given.
@@ -2713,5 +2726,95 @@ i_ = np.arange(40000).reshape(200, 200)
 board_ = ra.Mesh(np.float32(np.stack([u_, v_, v_ * .12 + .012 * np.exp(-((v_ - .05) / .01) ** 2)], -1).reshape(-1, 3)), np.concatenate([np.stack([i_[:-1, :-1], i_[:-1, 1:], i_[1:, 1:]], -1).reshape(-1, 3), np.stack([i_[:-1, :-1], i_[1:, 1:], i_[1:, :-1]], -1).reshape(-1, 3)]))
 o_ = board_.touched()(board_.v, np.float32(np.tile([0, 0, 1], (40000, 1)))).lies.reshape(200, 200)
 told("water lies before the rail", o_[(v_ > .06) & (v_ < .09)].mean() > 10 * o_[v_ > .12].mean(), f"{o_[(v_ > .06) & (v_ < .09)].mean():.3f} {o_[v_ > .12].mean():.4f}")
+# What is said while making names the maker's own line and the stuff, for each line and stuff anew; of a mesh that is only copied, or looked at again, it is not said twice.
+def thin_(mat):
+    return ra.surface(lambda p: np.maximum(np.abs(p[:, 0]) - .0005, np.abs(p[:, 1:]).max(1) - .05), (-.06,) * 3, (.06,) * 3, .004, mat=mat)
+
+
+ra._heard.clear()
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    w_ = [thin_(x) for x in ("Stone", "Moss")]
+    w_[0].copy().view(size=128)
+at_ = said_.getvalue().splitlines()
+told("a remark names line, caller and stuff", len(at_) == 2 and all(x.startswith("relay_art, tried.py:") and " < tried.py:" in x and f", {m}: surface: " in x for x, m in zip(at_, ("Stone", "Moss"))), at_)
+# Of numbers no thing can have, each told at once; and the sensible use of the same call is without a word.
+ball_, block_, flat_on = ra.solid.ball(.1), ra.solid.box((.6, .4, .3)), lambda q: np.c_[q, 0 * q[:, 0]]
+sk_ = lambda p: ra.balls(p, (0, 0, 0), .1)
+horn_ = lambda *z: ra.risen(sk_, lambda p: ra.strokes(p, [[(0, 0, z[0]), (0, 0, z[1])]], r=.02), at=[0, .01], high=[.003, 0])
+star_ = [(np.cos(a) * .1, np.sin(a) * .1) for a in np.arange(5) * 4 * np.pi / 5]
+few_ = np.random.default_rng(1).random((50, 3))
+for what_, call_, says_ in (
+        ("walls past each other", lambda: ball_.thicken(.11), "Fix: under 0.1"), ("walls", lambda: ball_.thicken(.01), ""), ("walls outward", lambda: ball_.thicken(-.15), ""), ("a sheet drawn out long", lambda: ra.sheet([(0, 0), (.01, 0), (.01, .01), (0, .01)], flat_on, .003).thicken(.1), ""),
+        ("a bevel that eats its faces", lambda: block_.bevel(.2), "Fix: under 0.15"), ("a large bevel", lambda: block_.bevel(.1), ""), ("a plate's rim", lambda: ra.solid.box((.5, .3, .003)).bevel(.004), ""),
+        ("bent with no points between", lambda: block_.bend(40), "m.dense(0.025)"), ("bent", lambda: block_.dense(.05).bend(40), ""), ("lumps on a bare box", lambda: block_.rough(.01, size=.1), "m.dense(0.025)"), ("lumps", lambda: block_.dense(.03).rough(.01, size=.1), ""),
+        ("taut through the air", lambda: ball_.taut([(0, -1.1, 0), (1.1, 0, 0), (0, 1.1, 0)]), "place 0 of through="), ("taut", lambda: ball_.taut([(0, -.1, 0), (.15, 0, 0), (0, .1, 0)]), ""),
+        ("four places out of turn", lambda: ra.sheet([(0, 0), (.1, .06), (.1, 0), (0, .06)], flat_on, .003), "crosses itself at [0.05, 0.03]"), ("a bow tie", lambda: ra.sheet([(0, 0), (.05, .03), (.1, .06), (.1, 0), (.05, .03), (0, .06)], flat_on, .003), ""),
+        ("a star in one line", lambda: ra.sheet(star_, flat_on, .003), "goes round twice"), ("four places", lambda: ra.sheet([(0, 0), (.1, 0), (.1, .06), (0, .06)], flat_on, .003), ""),
+        ("a horn off the skin", lambda: ra.surface(horn_(1, 1.2), (-.3,) * 3, (.3, .3, 1.4), .01), "0.88 m off it"), ("a horn", lambda: ra.surface(horn_(.05, .2), (-.3,) * 3, (.3, .3, .4), .01), ""), ("a piece without the horn's root", lambda: ra.surface(horn_(-.05, -.2), (-.3, -.3, 0), (.3, .3, .4), .01), ""),
+        ("one end holds the other", lambda: ra.strokes(few_, [(0, 0, 0), (0, 0, .05)], r=(.1, .2)), "it is a ball"), ("a cone", lambda: ra.strokes(few_, [(0, 0, 0), (0, 0, .5)], r=(.1, .2)), ""),
+        ("cracks as fine as pixels", lambda: flat_.crackle(.001, lost=.2)(p_[::4, ::4], n_[::4, ::4]), "")):
+    ra._heard.clear()
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        call_()
+    told(f"{what_}: {'told, and what to write' if says_ else 'no word'}", says_ in said_.getvalue() if says_ else not said_.getvalue(), said_.getvalue()[:300])
+try:
+    ball_.thicken(2)
+    told("refused: walls thicker than all of it", False)
+except ra.Wrong as e_:
+    told("refused: walls thicker than all of it", "t is 2 m" in str(e_), e_)
+g_ = flat_.crackle(.002, much=.3, grain=np.tile([0, 1., 0], (len(flat_.v), 1)), across=3).lines
+told("along a grain given by point", np.abs(g_[:, 1, 1] - g_[:, 0, 1]).sum() > 3 * np.abs(g_[:, 1, 0] - g_[:, 0, 0]).sum())
+# A tube whose seam stands at 0 and at a whole turn, its ends shut: closed but for what sums leave, and so it has an outside.
+turns_, up_z = np.meshgrid(np.linspace(0, 2 * np.pi, 25), np.linspace(0, .3, 9))
+tube_v = np.r_[np.c_[(.05 * np.cos(turns_)).ravel(), (.05 * np.sin(turns_)).ravel(), up_z.ravel()], [[0, 0, 0], [0, 0, .3]]]
+k_ = (np.arange(8)[:, None] * 25 + np.arange(24)).ravel()
+tube_f = np.r_[np.c_[k_, k_ + 1, k_ + 26], np.c_[k_, k_ + 26, k_ + 25], [(225, i + 1, i) for i in range(24)], [(226, 200 + i, 201 + i) for i in range(24)]]
+holds_ = lambda m: float(np.einsum("ij,ij->i", m.v[m.f[:, 0]], np.cross(m.v[m.f[:, 1]], m.v[m.f[:, 2]])).sum() / 6)
+for kind_ in (np.float64, np.float32):
+    tubes_ = [holds_(ra.Mesh((tube_v + .1).astype(kind_), f).outward()) for f in (tube_f, tube_f[:, ::-1])]
+    told(f"outward() turns a tube with an unwelded seam, {kind_.__name__}", min(tubes_) > .002, tubes_)
+sheet_ = ra.Mesh(tube_v[:225], tube_f[:384, ::-1]).outward()
+told("and an open one stays as most of it was", (sheet_.f == tube_f[:384, ::-1]).all())
+# What unwrap() left uncut is shaded round on its own mesh; on one made anew of its v, f and uv there are hard edges inside the pieces, and that is told with the cause.
+rock_ = ra.surface(lambda p: np.linalg.norm(p * [1, .8, 1.3], axis=-1) - .25 + ra.noise(p, .12, 4) * .05 + np.abs(ra.noise(p, .05, 3, seed=4)) * .02, (-.4,) * 3, (.4,) * 3, .004)
+low_ = rock_.fewer(tris=800).unwrap(2048)
+says_ = [heard(lambda: m.bake(rock_, 2048, want="normal"))[0] for m in (low_, ra.Mesh(low_.v, low_.f, uv=low_.uv))]
+told("hard edges inside the pieces: only on a mesh made anew", ["hard edges" in x for x in says_] == [False, True] and "made anew" in says_[1], [x[:300] for x in says_])
+# A wrinkle's keen bottom is as round as the cells can show: no row of teeth. Too narrow for them it is told, and a depth below 0, which is a ridge.
+def snout_(p):
+    return ra.strokes(p, [[[0, -.1, 0], [0, .1, 0]]], .06)
+mouth_ = [(-.03, -.155, .01), (0, -.16, -.005), (.03, -.155, .01)]
+def mouthed_(wide, high, cell):
+    ra._heard.clear()
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        m = ra.surface(ra.wrinkles(snout_, [mouth_], wide, high), (-.08, -.18, -.08), (.08, -.06, .08), cell)
+    n = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+    e, t = np.sort(np.concatenate([m.f[:, :2], m.f[:, 1:], m.f[:, [2, 0]]]), 1), np.tile(np.arange(len(m.f)), 3)
+    k = np.lexsort(e.T)
+    e, t = e[k], t[k]
+    k = np.flatnonzero((e[1:] == e[:-1]).all(1))
+    near = m.v[e[k, 0], 1] < -.13
+    return said.getvalue(), int(((n[t[k]] * n[t[k + 1]]).sum(1) < .2)[near].sum())
+says_, keen_ = mouthed_(.007, .006, .002)
+told("a mouth line .007 wide on cells of 2 mm is clean, without a word", keen_ < 15 and "wrinkles" not in says_, (keen_, says_[:200]))
+for wide_, high_, word_ in ((.006, .0048, "ragged"), (.01, -.004, "ridge"), (.006, .001, "")):
+    says_ = mouthed_(wide_, high_, .0028)[0]
+    told(f"a line {wide_} wide, {high_} high: {word_ or 'no word'}", word_ in says_ if word_ else "wrinkles" not in says_, says_[:300])
+# A check that finds nothing says what it has not judged, and where that is to be seen; the two pictures outlive the file that was there for one call.
+def quiet_(f):
+    ra._heard.clear()
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        o = f()
+    return o, said.getvalue()
+ball_ = ball(60)
+found_, says_ = quiet_(ball_.check)
+told("a silent check says what it has not judged, and where to look", not found_ and "form, proportion" in says_ and all(x in says_ and os.path.exists(x) for x in (ball_.told.get("whole", "-"), ball_.told.get("nearest", "-"))), (found_, says_))
+told("and not for a trial of a few triangles, nor where it is not wanted", "whole" not in quiet_(lambda: ball(10).check())[1] and "whole" not in quiet_(lambda: ball_.check(sheets=False))[1])
+was_ = ball_.look(name="SM_Sheets", sheets=[1, .2])
+far_ = ball(60, size=(.05, .05, .11)).look(name="SM_Sheets", sheets=[1, .2])
+told("look(sheets=) gives both as pictures, and how it was under the whole", len(was_) == len(far_) == 2 and all(x.ndim == 3 for x in far_) and len(far_[0]) > 1.4 * len(was_[0]), [x.shape for x in (*was_, *far_)])
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

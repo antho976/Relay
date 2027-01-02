@@ -1,5 +1,7 @@
 Any .glb, .npz (v, f, c) or .fbx: art_look("out.glb"), first of all and after each change.
 Whole: 3/4, side, back, lit over clay. In words only what is wrong, worst first; no "wrong" is not praise: judge the picture.
+sheets=[4, .5] (seen from, nearest, metres; kept): two pictures instead. All of it in clay and black, from a player's eye and four sides, the version before under it; and eight places as near as
+  a player comes, lettered, each with what was measured there. A new file's first look or check gives both by itself.
 Near is where work is judged. near="Strap" (part or material), [px, py] (a pixel of the last sheet), [x, y, z], [x, y, z, .1] (.1 m wide), [x, y, z, 30, 10, .1] (turn, tilt), or a list.
   Look at ends, joins, rims and undersides, not at the best side.
 Places are metres, Z up, front -Y, as in all calls: a .glb's own (x, y, z) is (x, -z, y).

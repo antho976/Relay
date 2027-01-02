@@ -634,6 +634,44 @@ static void meant(unsigned threads) {
         Told o = {0};
         hold(!told(m, &b, threads, &o), "a lid is not read");
         hold(loud(&o, "hole") == (k == 2) && !loud(&o, "inside_out"), k == 2 ? "an open box is not told of" : "what is open below is told of");
+        hold(!loud(&o, "in_air"), "a lid, as high as a gown is for its width, is taken for a ground that stands over the floor");
+    }
+    // The ground a post stands on, open below: its rim on the floor, two centimetres over it, and on ground that lies lower at one end; and a ring, the seam of a hem, where that stood too high.
+    for (int k = 0; k < 4; k++) {
+        Parts l = {0};
+        Part p = {.name = "ground"};
+        enum { N = 12 };
+        for (int i = 0; i <= N; i++) for (int j = 0; j <= N; j++) {
+            const float x = (float)i / (float)N, y = (float)j / (float)N;
+            point(m, &p, v3(x - .5f, y - .5f, .4f * x * (1.f - x) * y * (1.f - y) * 4.f + (k & 1 ? .02f : k ? .15f * x : 0.f)), x * .5f, y * .5f);
+        }
+        for (uint32_t i = 0; i < N; i++) for (uint32_t j = 0; j < N; j++) { const uint32_t v = i * (N + 1) + j; if (k == 3 && i && i < N - 1 && j && j < N - 1) continue; face(m, &p, v, v + N + 1, v + N + 2); face(m, &p, v, v + N + 2, v + 1); }
+        box(m, &p, v3(-.05f, -.05f, 0.f), v3(.05f, .05f, .8f), 2, false, .7f);
+        PUSH(m, l, p);
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o), "a ground is not read");
+        hold(loud(&o, "in_air") == (k == 1), k == 1 ? "a ground whose rim stands 2 cm over the floor is not told of" : "a ground is told to stand over the floor");
+    }
+    // A bit of plaster left in the air beside its wall, over a floor; the same as a stuff of its own, a fly that may well be there; lying on the floor; and shut in by a cupboard.
+    for (int k = 0; k < 4; k++) {
+        Parts l = {0};
+        Part wall = {.name = "wall"}, fly = {.name = "fly"};
+        box(m, &wall, v3(-.5f, 0.f, .101f), v3(.5f, .1f, 1.f), 6, false, .02f);
+        box(m, &wall, v3(-.5f, -.5f, 0.f), v3(.5f, .1f, .1f), 6, false, .02f);
+        const V3 at = v3(.1f, -.02f, k == 2 ? .1f : .5f);
+        // A cupboard without a back, against the wall; the second part of a file stands 25 cm higher (written()).
+        for (int b = 0; k == 3 && b < 5; b++) {
+            static const float L[5][6] = {{0.f, -.1f, .4f, .2f, -.08f, .6f}, {.001f, -.09f, .401f, .02f, .01f, .599f}, {.18f, -.09f, .401f, .199f, .01f, .599f}, {.01f, -.091f, .402f, .19f, .011f, .42f}, {.01f, -.091f, .58f, .19f, .011f, .598f}};
+            box(m, &fly, v3(L[b][0], L[b][1], L[b][2] - .25f), v3(L[b][3], L[b][4], L[b][5] - .25f), 2, false, .9f);
+        }
+        box(m, k == 1 ? &fly : &wall, at, add(at, v3(.008f, .008f, .008f)), 1, false, .9f);
+        PUSH(m, l, wall);
+        if (k & 1) PUSH(m, l, fly);
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o) && o.s.pieces.n == (k == 3 ? 8 : 3), "a wall, its floor and a bit are not read as three pieces");
+        hold(loud(&o, "in_air") == !k, k ? "a fly, a bit on the floor or one shut in a cupboard is told to hang in the air" : "a bit left in the air beside its wall is not told of");
     }
     // One UV layout, a side of it pressed together and a side with no place at all, on soft swatches, on something painted, and on wood whose grain runs the long way of its pixels.
     for (int k = 0; k < 3; k++) {

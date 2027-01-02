@@ -143,7 +143,7 @@ def _asked(o):
 
 
 # A run under a cap of memory: when it is full the kernel kills one of its programs, often relay-art's and not this one, and systemd then ends all of them with a bare "Terminated".
-_LESS = "smaller pictures, or fewer arrays of yours kept at once; or a larger cap"
+_LESS = "a picture painted some rows at a time, ra.lots(paint, p, n, ..), not whole; smaller pictures, or fewer arrays of yours kept at once; or a larger cap"
 
 
 def _killed():
@@ -203,13 +203,52 @@ _heard, _tries = set(), {}
 _alive = weakref.WeakSet()       # the meshes there are: a carve asked at the points of one can say what it is too coarse for
 
 
+_places_of, _texts = {}, {}      # of each thing said: from where in the maker's code; and the words themselves, which one mesh hands on to the next
+
+
+def _whence():
+    """Who of the maker's code asked for what is at work now: the call's name, "wall.py:12 < make.py:40, Stone" (the line that called, those that called that, the material), or "" where that is nobody's."""
+    frame, own, at = sys._getframe(1), None, []
+    while frame and len(at) < 3:
+        file = frame.f_code.co_filename
+        if file == __file__:
+            if not at:
+                own = frame
+        elif not file.startswith((_PYTHON, "<frozen")) and "site-packages" not in file and "dist-packages" not in file:
+            x = f"{os.path.basename(file)}:{frame.f_lineno}"
+            at += [] if x in at else [x]
+        frame = frame.f_back
+    if not at or own is None:
+        return "", ""
+    has = own.f_locals
+    mats = [has["mat"]] if isinstance(has.get("mat"), str) else getattr(has.get("self"), "mats", None) if isinstance(has.get("self"), Mesh) else None
+    mats = [x for x in mats or () if isinstance(x, str)]
+    return own.f_code.co_name, " < ".join(at) + (", " + ", ".join(mats[:2]) + (" .." if len(mats) > 2 else "") if mats and mats != ["Body"] else "")
+
+
+_PYTHON = os.path.dirname(os.__file__) + os.sep
+
+
+def _say(x):
+    """One remark on the screen, with the line of the maker's code it is about: with thirty parts in one run nobody knows else which is meant."""
+    at = _whence()[1]
+    print(f"relay_art{', ' if at else ''}{at}: {_short(str(x))}", file=sys.stderr, flush=True)
+
+
 def _shown(told):
-    """What is wrong with what a job made, on the screen the first time it is so; it stands in told["wrong"] every time."""
+    """What is wrong with what a job made, on the screen the first time it is so; it stands in told["wrong"] every time. Made by another line, or of another stuff, it is said of that too;
+    not of what is only looked at again, nor of what a mesh has from the one it was made of."""
     for x in told.get("wrong", ()):
         x = f"{x['what']} (point {x['point']})" if isinstance(x, dict) else x
-        if x not in _heard:
+        by, at = _whence()
+        new = x not in _heard
+        if not new and x in _places_of and at not in _places_of[x] and _texts.get(id(x)) is not x and by not in ("look", "view", "write", "check", "render", "bake", "done"):
+            new = True
+        _texts[id(x)] = x
+        if new:
             _heard.add(x)
-            print("relay_art:", _short(str(x)), file=sys.stderr, flush=True)
+            _places_of.setdefault(x, set()).add(at)
+            _say(x)
     return told
 
 
@@ -471,7 +510,7 @@ def _offs(told):
     for x in [*told.get("off", ()), *([told["marks"]] if told.get("marks") else ())]:
         if x not in _heard:
             _heard.add(x)
-            print("relay_art: beside the photo:", x, file=sys.stderr, flush=True)
+            _say(f"beside the photo: {x}")
 
 
 _many = 0
@@ -1431,9 +1470,45 @@ class Mesh:
 
         def run(*a, **k):
             mat = k.pop("mat", None)
-            return _make([self, "." + name, *_args(a, k)], mat, True, False)
+            one = a[0] if a else next(iter(k.values()), None)
+            one = float(one) if name in ("thicken", "bevel", "bend", "rough") and np.ndim(one) == 0 and isinstance(one, (int, float, np.number)) and len(self.v) else None
+            if one is not None and name == "thicken" and self._shut():        # a sheet may well be drawn out longer than it is wide
+                _fits("thicken: t", one, self.v)
+            o = _make([self, "." + name, *_args(a, k)], mat, True, False)
+            if one is not None and (says := self._overdone(name, one, a, k, o)):
+                o._tell(says)
+            return o
         run.__name__ = name
         return run
+
+    def _shut(self):
+        try:
+            return not len(self._rims())
+        except Wrong:
+            return True
+
+    def _overdone(self, name, one, a, k, o):
+        """What a number given to a solid's call cannot do on this mesh, in words, or None."""
+        size = np.ptp(_f64(self.v), axis=0)
+        if name == "thicken" and one > size.min() / 2 > 0 and self._shut():
+            return f"thicken: walls of {one:.3g} m inward in a closed body that is {size.min():.3g} m through: they pass each other, and no hollow is left. Fix: under {size.min() / 2:.2g}, or {-one:.3g} for walls outward"
+        if name == "bevel" and one > size.min() / 2 > 0 and len(o.v) and not {"within", "sharp"} & {*k} and len(a) < 3:
+            vol = lambda m: abs(np.einsum("ij,ij->i", _f64(m.v)[m.f[:, 0]], np.cross(_f64(m.v)[m.f[:, 1]], _f64(m.v)[m.f[:, 2]])).sum())      # noqa: E731
+            if (lost := 1 - vol(o) / max(vol(self), 1e-30)) > .4 and self._shut():
+                return f"bevel: {one:.3g} m on what is {size.min():.3g} m through: the faces themselves are cut away, {100 * lost:.0f} % of the body is gone. Fix: under {size.min() / 2:.2g}"
+        if name == "bend" and abs(one) >= 10 and not {"start", "end"} & {*k} and len(a) < 3:
+            way = k.get("axis", a[1] if len(a) > 1 else "x")
+            if way in ("x", "y", "z") and size["xyz".index(way)] > 0:
+                x = self.v[:, "xyz".index(way)]
+                x = (x - x.min()) / np.ptp(x)
+                if not ((x > .02) & (x < .98)).any():
+                    return f"bend: nothing but its two ends has points along {way}, so it leans over and is not bent. Fix: m.dense({size['xyz'.index(way)] / 24:.2g}).bend({one:g}{f', axis={way!r}' if way != 'x' else ''})"
+        if name == "rough" and isinstance(lump := k.get("size", a[1] if len(a) > 1 else None), (int, float, np.number)) and lump > 0:
+            e = _f64(self.v)[self.f]
+            least = np.linalg.norm(e - np.roll(e, 1, 1), axis=2).min(1)
+            if (wide := np.sqrt(np.linalg.norm(np.cross(e[:, 1] - e[:, 0], e[:, 2] - e[:, 0]), axis=1)))[least > lump].__pow__(2).sum() > .9 * (wide ** 2).sum():
+                return f"rough: lumps of {lump * 1e3:.3g} mm on triangles {np.median(least) * 1e3:.3g} mm wide: its corners move a little, and its faces stay flat. Fix: m.dense({lump / 4:.2g}).rough({one:g}, size={lump:g})"
+        return None
 
     def snap(self, at, way, of=None, old=0., seed=1, rough=1., grain=None, fine=None, mat=None):
         """Broken off at `at`, all past it towards `way` gone, before fewer() and unwrap(). of= "horn" "claw" "tooth" "bone", left out by the name of its stuff there: horn breaks blunt, a shell in
@@ -1805,7 +1880,7 @@ class Mesh:
         grain: which way what is under it grows, (x, y, z); across: how hard that draws across itself, for 1 along: 2.5 the cracks go with the grain, .4 across it.
         pull: how hard it is drawn, 1 as usual, more where the sun stood, 0 no layer. weak: 0 to 1 where cracks begin. starts: nails, knots, dents they begin at: meshes, or places (k, 3).
         rough: how crooked. curl: how high rims lift, in thicknesses: mud .8, flaking paint .4, hide .1, glaze 0. lost: share of it that has fallen, first where plates are small and rub= (hands, feet, straps) is high.
-        thick pull weak rub: one number, one by point, or f((n, 3)), as grain may be f too. Where the mesh ends or turns sharply the layer ends."""
+        thick pull weak rub: one number, one by point, or f((n, 3)), and so grain, of ways (n, 3). Where the mesh ends or turns sharply the layer ends."""
         return _Crackle(self, thick, much, shrink, grain, across, pull, weak, starts, rough, curl, lost, rub, seed)
 
     def touched(self, by=(), hand=.012, source=None):
@@ -2086,8 +2161,12 @@ class Mesh:
         """A copy whose triangles look the way their neighbours do, each closed body outward and an open sheet as most of it did; uv, n and all else go with those turned."""
         self.right()
         many = len(self.f)
-        _, to = np.unique(self.v + 0., axis=0, return_inverse=True)       # one point where corners meet; + 0.: no -0
-        f = to.reshape(-1)[self.f].astype(np.int64)
+        # One point where corners meet, or lie as near as sums come out: a tube's seam at 0 and at a whole turn is no edge. Rounded twice, half a step apart, so that no two fall to either side of a step.
+        v, same = _f64(self.v) / max(float(np.ptp(self.v, axis=0).max()) * 1e-6, 1e-12) if many else _f64(self.v), []
+        for by in (0, .5):
+            _, first, to = np.unique(np.floor(v + by + .25), axis=0, return_index=True, return_inverse=True)
+            same.append(first[to.reshape(-1)])
+        f = _pieces(np.stack([np.arange(len(v)), *same], 1), len(v))[self.f].astype(np.int64)
         a, b = f.T.reshape(-1), f[:, [1, 2, 0]].T.reshape(-1)
         _, e, k = np.unique(np.minimum(a, b) * len(self.v) + np.maximum(a, b), return_inverse=True, return_counts=True)
         k = np.where(a == b, 0, k[e.reshape(-1)])
@@ -2291,6 +2370,12 @@ class Mesh:
         it is pressed in, deep= where it presses hardest, spread= beside it (v + into is the cloth under it); under 0 or 1. The strap's own form is yours: along p and n. An open sheet in
         on= may look either way. told["wrong"]: where it hangs off, lies within something or passes a place by."""
         a = _job("taut", [x._arrays() for x in (self, *([on] if isinstance(on, Mesh) else on))], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
+        # A place may stand off, to say which way round; not by more than all there is, from end to end.
+        box = np.array([(x.v.min(0), x.v.max(0)) for x in (self, *([on] if isinstance(on, Mesh) else on)) if len(x.v)], np.float64)
+        p, size = np.asarray(through, np.float64), np.linalg.norm(box[:, 1].max(0) - box[:, 0].min(0))
+        off = np.linalg.norm(np.maximum(np.maximum(box[:, :1] - p, p - box[:, 1:]), 0), axis=2).min(0)
+        if off.max() > size:
+            a["wrong"] = [*a.get("wrong", ()), f"taut: place {off.argmax()} of through=, {p[off.argmax()].round(3).tolist()}, is {off.max():.3g} m off all it is to lie on, which is {size:.3g} m from end to end. Fix: places on the skin, in metres"]
         return types.SimpleNamespace(**a["arrays"], long=a["long"], told=_shown({k: a[k] for k in ("wrong",) if k in a}))
 
     def unwrap(self, size=1024, margin=None, dense=None, along=None):
@@ -2466,8 +2551,8 @@ class Mesh:
             steep = np.concatenate(steep)
             some = steep[steep > 1e-6]
             if len(some) > .5 * len(steep) and np.median(some) < .0035 and np.percentile(some, 99.5) < .035:
-                print(f"relay_art: dented: this relief is only {np.degrees(np.median(some)):.2g} degrees steep in its middle, and a normal picture holds nothing under .25: "
-                      f"{100 * np.mean(some < .0039):.0f} % of it is lost. Brushed metal is about .5 to 2 degrees: height times {.01 / np.median(some):.1g}", file=sys.stderr)
+                _say(f"dented: this relief is only {np.degrees(np.median(some)):.2g} degrees steep in its middle, and a normal picture holds nothing under .25: "
+                      f"{100 * np.mean(some < .0039):.0f} % of it is lost. Brushed metal is about .5 to 2 degrees: height times {.01 / np.median(some):.1g}")
         return out
 
     def _several(self, r, mats):
@@ -2859,7 +2944,7 @@ class Mesh:
             if seen.sum() > 200:
                 wide_ = float(np.median(np.linalg.norm(x[i] - x[j], axis=1)[seen] / size[i][seen]))
                 if wide_ > .4:
-                    print(f"relay_art: pulled: folds of {wave * 1e3:.2g} mm on triangles of {wide_ * wave * 1e3:.2g} mm come out as notches. Fix: folds={2.5 * wide_ * wave:.2g} .., or fewer(keep=) with more of them there", file=sys.stderr)
+                    _say(f"pulled: folds of {wave * 1e3:.2g} mm on triangles of {wide_ * wave * 1e3:.2g} mm come out as notches. Fix: folds={2.5 * wide_ * wave:.2g} .., or fewer(keep=) with more of them there")
             ridge = 2 * np.sqrt(np.sin(np.pi * t) ** 2 + .01) - .7          # round above, narrow below
             u = u + ways * (high * ridge)[:, None]
             half = half + ways * (high * ridge * .5 ** .5)[:, None]
@@ -2874,7 +2959,7 @@ class Mesh:
         if len(over) and np.linalg.norm(before[over], axis=1).sum() > .001 * np.linalg.norm(before, axis=1).sum():
             at = np.median(x[f[over]].mean(1), 0)
             i = over[np.argmin(((x[f[over]].mean(1) - at) ** 2).sum(1))]
-            print(f"relay_art: pulled: {len(over)} triangles are turned over, as about ({", ".join(f"{y:.3g}" for y in x[f[i]].mean(0))}): two pulls there go against each other over too short a way. Fix: less of one, or its line farther off", file=sys.stderr)
+            _say(f"pulled: {len(over)} triangles are turned over, as about ({", ".join(f"{y:.3g}" for y in x[f[i]].mean(0))}): two pulls there go against each other over too short a way. Fix: less of one, or its line farther off")
         return np.float32([half[to], u[to]])
 
     def stand(self, name):
@@ -3789,10 +3874,10 @@ def _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only):
             short.append((k, side, far, p))
     places_ = lambda k=None, side=0, n=9: np.stack(np.meshgrid(*[np.linspace(a, b, n) if i != k else [ends[side][k]] for i, (a, b) in enumerate(zip(*ends))], indexing="ij"), -1).reshape(-1, 3)      # noqa: E731
     if len(meant) == 6 and all((says(places_(k, side)) < 0).all() for k in range(3) for side in (0, 1)) and (says(places_(n=24)) > 0).any():
-        note["turned"] = "surface: f is below 0, inside, all round the sides of lo..hi: what comes is a block with a hollow in it. Fix: -f, if the hollow was to be the thing"
+        note["turned"] = f"surface: f is below 0, inside, all round the sides of lo..hi, {lo.round(4).tolist()} to {hi.round(4).tolist()}: what comes is a block with a hollow in it. Fix: -f, if the hollow was to be the thing"
         _shown({"wrong": [note["turned"]]})
     elif len(meant) == 6 and all((says(places_(k, side)) < 0).all() for k in range(3) for side in (0, 1)):
-        note["turned"] = "surface: f is below 0, inside, at every place of lo..hi: what comes is that box itself. Fix: f above 0 outside the thing, in metres from its skin; or a larger lo..hi"
+        note["turned"] = f"surface: f is below 0, inside, at every place of lo..hi, {lo.round(4).tolist()} to {hi.round(4).tolist()}: what comes is that box itself. Fix: f above 0 outside the thing, in metres from its skin; or a larger lo..hi"
         _shown({"wrong": [note["turned"]]})
     for k, side, far, p in short:
         # A sliver beside an end that is cut open on purpose, as where a skirt flares or two legs meet: that end is trimmed after, and it goes with it.
@@ -3804,12 +3889,13 @@ def _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only):
         note["cut"] = [f"surface: lo..hi is a little too small: the skin is cut flat at {', '.join(over)}, and ends right behind that. Fix: " + ", ".join(f"{a} = ({', '.join(f'{x:.4g}' for x in b)})" for a, b, c in zip(("lo", "hi"), fits, (lo, hi)) if (b != c).any())]
         _shown({"wrong": note["cut"]})
     # A fold of a lid or lip on fewer than two cells comes out as a row of notches.
-    todo, small, drawn = [f], [], []
+    todo, small, drawn, grown = [f], [], [], []
     while todo:
         g = todo.pop()
         drawn += [g] if isinstance(g, carve) else []
         if isinstance(g, _Risen):
             _fits("risen: high", g.high, np.stack([lo, hi]), "lo to hi")
+            grown.append(g)
         small += [x for x in getattr(g, "fine", ()) if x[0] < 2 * cell and x[1] > .15 * cell] if isinstance(g, opening) else []
         todo += [x for x in (getattr(g, k, None) for k in "fab") if callable(x)] if isinstance(g, (opening, carve, _Melted, _Risen)) else []
     if small:
@@ -3842,6 +3928,14 @@ def _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only):
     if again is None and (gone := _lost(says, o, cell)):
         wrong.append(f"surface: a wall about {gone[1] * 1e3:.2g} mm thick comes out torn, as at {gone[0].round(4).tolist()}: a cell of {cell * 1e3:.3g} mm is too wide for it. Fix: "
                      + (f"cell={gone[1] / 1.8:.2g}, and fewer() after, or " if gone[1] > .5 * cell else "") + f"a wall of {cell * 1.8e3:.2g} mm")
+    for g in grown if again is None and len(o.v) else ():
+        # What grows is whole in the box, and the skin comes nowhere near it. Where it goes out of the box its root may lie in another piece.
+        p = places_(n=32)
+        near = _f64(g.g(p)) < np.max(hi - lo) / 31
+        edge = ((p == ends[0]) | (p == ends[1])).any(1)
+        if near.any() and not (near & edge).any() and (off := _f64(g.g(o.v))).min() > max(g.at[-1], 2 * cell):
+            i = off.argmin()
+            wrong.append(f"risen: what is to grow out of the skin stays {off[i]:.3g} m off it, nearest at {o.v[i].round(4).tolist()}, so nothing rises. Fix: its root in the skin there")
     if hole is not None:
         where, edges, off, worst = hole
         wrong.append(f"surface: it is open at {where}, along {edges} edges: asked twice for one place, beside other places each time, f gives two numbers"
@@ -4668,10 +4762,17 @@ def _seed(who, seed):
 _by_cells = threading.local()
 
 
+def _ours(up=1):
+    """Whether what called this (up=2: what called that) was called by this file itself: of such the maker knows nothing, and can change nothing of it."""
+    return sys._getframe(up + 1).f_code.co_filename == __file__
+
+
+
+
 def _too_fine(who, size, p):
     """Says, once, that places which go on evenly, as the pixels of a picture do, are too far apart for what is asked of them: strewn points say nothing of that."""
     q = p.reshape(-1, p.shape[-1]) if p.ndim > 1 else p[None]
-    if len(q) < 4096 or getattr(_by_cells, "on", False):
+    if len(q) < 4096 or getattr(_by_cells, "on", False) or _ours(2):
         return
     with np.errstate(all="ignore"):
         way = np.diff(np.asarray(q[np.linspace(0, len(q) - 3, 4096).astype(np.int64)[:, None] + np.arange(3)], np.float64), axis=1)
@@ -4689,10 +4790,10 @@ def _too_fine(who, size, p):
     said = sum(k[0] == "fine" for k in _heard if isinstance(k, tuple))
     if said > 1:
         if said < 5:
-            print(f"relay_art: {who}: size {small:.2g} too, {small / step:.1f} times the way between places" + (" (more such are not told)" if said == 4 else ""), file=sys.stderr)
+            _say(f"{who}: size {small:.2g} too, {small / step:.1f} times the way between places" + (" (more such are not told)" if said == 4 else ""))
         return
-    print(f"relay_art: {who}: size {small:.2g} is {small / step:.1f} times the way from one of your places to the next ({step:.2g}): no grain is left of it, only speckle or nothing. "
-          f"It shows from 2.5 places on, {2.5e-3 / small:.2g} pixels a mm if these are metres of a picture: a larger one, or more of it there (unwrap(dense=))", file=sys.stderr)
+    _say(f"{who}: size {small:.2g} is {small / step:.1f} times the way from one of your places to the next ({step:.2g}): no grain is left of it, only speckle or nothing. "
+          f"It shows from 2.5 places on, {2.5e-3 / small:.2g} pixels a mm if these are metres of a picture: a larger one, or more of it there (unwrap(dense=))")
 
 
 def _too_thin(who, size, p, way, step):
@@ -4709,8 +4810,8 @@ def _too_thin(who, size, p, way, step):
     first = not any(k[0] == "thin" for k in _heard if isinstance(k, tuple))
     _heard.add(key)
     if first:
-        print(f"relay_art: {who}: size {', '.join(f'{x:.2g}' for x in size)} is across its grain {1 / max(far):.1f} times the way from one of your places to the next: lines a pixel wide, smeared when seen near. "
-              f"It shows from 2.5 on: wider, or finer pixels across the grain (unwrap(along=))", file=sys.stderr)
+        _say(f"{who}: size {', '.join(f'{x:.2g}' for x in size)} is across its grain {1 / max(far):.1f} times the way from one of your places to the next: lines a pixel wide, smeared when seen near. "
+              f"It shows from 2.5 on: wider, or finer pixels across the grain (unwrap(along=))")
 
 
 def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
@@ -4778,12 +4879,24 @@ def _off(p, lines, d, r):
     step = float(np.median(np.linalg.norm(q[i + 1] - q[i], axis=1))) if len(i) else 0.
     far, which, along, wide = strokes(q[near], lines, r, where=True, on=False)
     of = which.astype(np.int64) * 8 + np.clip(along / np.array([max(len(l) - 1, 1) for l in lines])[which] * 8, 0, 7).astype(np.int64)
-    least = np.full(8 * len(lines), np.inf)
-    np.minimum.at(least, of, far + wide)
-    at, thick = np.median(least.reshape(-1, 8), 1), np.zeros(len(lines))
+    far = far + wide
+    first = np.lexsort((far, of))
+    first = first[np.r_[True, np.diff(of[first]) > 0]]
+    least, way, thick = np.full(8 * len(lines), np.nan), np.full((8 * len(lines), 3), np.nan), np.zeros(len(lines))
+    least[of[first]] = far[first]
+    every, l = _f64(np.concatenate(lines)), which[first]
+    last = np.cumsum([len(x) for x in lines]) - 1
+    a = along[first] + (last - [len(x) - 1 for x in lines])[l]
+    k = np.minimum(a.astype(np.int64), last[l])
+    way[of[first]] = q[near[first]] - every[k] - (a - k)[:, None] * (every[np.minimum(k + 1, last[l])] - every[k])
+    least, way = least.reshape(-1, 8), (way / np.maximum(least, 1e-12)[:, None]).reshape(-1, 8, 3)
     np.maximum.at(thick, which, wide)
-    met, off = at < .25 * long, (at < .25 * long) & (at > 3 * step) & (at > .5 * thick)
-    return (int(off.sum()), float(np.median(at[off]))) if off.sum() >= 8 and off.sum() * 3 > met.sum() else None
+    whole = ~np.isnan(least).any(1)
+    at = np.where(whole, np.median(np.where(whole[:, None], least, np.inf), 1), np.inf)
+    # Certain only of thin marks that go along the skin, over or under it by the same all along: tubes, bones and what is strewn through the air lie near a skin too, and were never to be on it.
+    even = whole & (np.ptp(np.where(whole[:, None], least, 0), axis=1) < .5 * at) & (np.linalg.norm(np.where(whole[:, None, None], way, 0).mean(1), axis=1) > .8) & (thick < .05 * long)
+    met, off = at < .25 * long, (at < .25 * long) & (at > 3 * step) & (at > 1.5 * thick) & even
+    return (int(off.sum()), float(np.median(at[off]))) if off.sum() >= 8 and off.sum() * 2 > met.sum() else None
 
 
 def _laid(p, lines, d):
@@ -4834,12 +4947,14 @@ def strokes(p, lines, r=0, melt=0, where=False, up=None, on=None):
             o = (o[0], o[1], np.float32(a + (o[2] - k) * (whole[np.minimum(first[o[1]] + k + 1, first[o[1] + 1] - 1)] - a)), o[3])
         return o
     rs, up = (_rounds(r, one, lines), None) if up is None else _ovals(r, up, one, lines, wide)
+    if one and up is None and len(lines[0]) == 2 and isinstance(r, (tuple, list)) and 0 < (long := float(np.linalg.norm(_f64(lines[0][1]) - lines[0][0]))) <= abs(rs[0][0] - rs[0][1]):
+        _shown({"wrong": [f"strokes: r=({rs[0][0]:g}, {rs[0][1]:g}) is the radius at its first place and at its last, which lie {long:.3g} m apart: the large end holds all of it, and it is a ball. Fix: one number, or up= for (across, over)"]})
     up_, v, rs = up is not None, np.zeros((first[-1], 3)), np.ascontiguousarray(np.concatenate(rs), np.float64)
     v[:, :wide] = np.concatenate(lines)
     melt = _melts("strokes", melt, len(lines), "lines")
     outs = [np.float32, np.int32, np.float32, np.float32] if where else [np.float32]
     o = _summed("strokes", p, outs, lambda of, at, room, d, *w: of.sums_strokes(at, _c(v), _c(rs), _c(up), _c(first), ctypes.c_uint32(len(lines)), _c(melt), room, d, *(w or (None,) * 3)), room=len(v))
-    if on is None and wide == 3 and not up_ and len(lines) >= 8 and (key := ("strokes", hash(v.tobytes()))) not in _heard and (off := _off(p, lines, o[0], r)):
+    if on is None and wide == 3 and not up_ and len(lines) >= 8 and not _ours() and (key := ("strokes", hash(v.tobytes()))) not in _heard and (off := _off(p, lines, o[0], r)):
         _heard.add(key)         # of these lines once, whichever places are asked next
         _shown({"wrong": [f"strokes: {off[0]} of {len(lines)} lines lie {off[1] * 1e3:.2g} mm off the skin your places are on, over half of their length and more: " + ("they are drawn" if (rs > 0).any() else "drawn finer than that they come out") + " short and fat there, or not at all. Fix: on=True lays them on it; on=False if they are meant to"]})
     return tuple(o) if where else o[0]
@@ -5147,10 +5262,11 @@ class _Crackle:
         u = np.maximum(told("pull", pull, 0, 100, p, by, 1), 0)
         w = told("weak", weak, 0, 1, p, by, 0)
         if grain is not None:
-            g = grain(p) if callable(grain) else grain
-            g = _numbers("crackle", "grain", g)
+            g = _numbers("crackle", "grain", grain(p) if callable(grain) else grain)
+            if g.shape == (len(v), 3) and not callable(grain):
+                g = (g[f[good[by[0]]]] * by[1][..., None]).sum(1)
             if g.shape not in ((3,), (len(p), 3)) or not np.isfinite(g).all():
-                raise Wrong(f"crackle: grain is {g.shape}, and it is a way, (x, y, z), or a function of places (n, 3) that gives one each, (n, 3)")
+                raise Wrong(f"crackle: grain is {g.shape}, and it is a way, (x, y, z), one by point, ({len(v)}, 3), or a function of places (n, 3) that gives one each, (n, 3)")
             grain = np.broadcast_to(g, (len(p), 3)).astype(np.float32)
         starts = [starts] if isinstance(starts, Mesh) or isinstance(starts, np.ndarray) else list(starts)
         if starts and not isinstance(starts[0], (Mesh, np.ndarray)) and np.ndim(starts[0]) == 1:
@@ -5286,7 +5402,7 @@ class _Crackle:
             step = step[step > 0]
             pixel = min(float(np.median(step)), self.deep) if len(step) else self.deep * .1
             if len(q) > 4096 and self.deep * 2 < 3 * pixel:
-                print(f"relay_art: crackle: its plates are some {self.deep * 2 * 1e3:.2g} mm wide, and your pixels {pixel * 1e3:.2g} mm: that is noise and no cracks; a thicker layer, or finer pixels", file=sys.stderr)
+                _say(f"crackle: its plates are some {self.deep * 2 * 1e3:.2g} mm wide, and your pixels {pixel * 1e3:.2g} mm: that is noise and no cracks; a thicker layer, or finer pixels")
         near = len(self._bit) and self.deep * .4 > 5 * pixel
         bit, wide = self._rounded() if near else (self._bit, self._wide)
         age, side = (np.repeat(x, 4, 0) if near else x for x in (self._age, self._side))
@@ -5355,11 +5471,12 @@ class _OnMesh:
         return ((p - self.v[i]) * self.n[i]).sum(1)
 
 
-def _line_kinds():
-    """Lines on a skin: how wide all of one is, times the width one sees; and its section, over 0 what the line is, a groove or a crest, below it what stands beside it the other way."""
+def _line_kinds(soft=0):
+    """Lines on a skin: how wide all of one is, times the width one sees; and its section, over 0 what the line is, a groove or a crest, below it what stands beside it the other way.
+    soft: how round a wrinkle's bottom is, a share of half its width."""
     u = np.abs(np.linspace(-1, 1, 257))
     end = 1 - _soft(np.clip((u - .8) / .2, 0, 1))
-    return {"wrinkles": (3.2, (np.exp(-6.4 * u) - .26 * np.exp(-1.1 * (4 * u - 2) ** 2)) * end, -.5),
+    return {"wrinkles": (3.2, (np.exp(-6.4 * (np.hypot(u, soft) - soft)) - .26 * np.exp(-1.1 * (4 * u - 2) ** 2)) * end, -.5),
             "veins": (2.2, np.exp(-(2.2 * u) ** 2) * end, .4),
             "scars": (2.6, (1 - _soft(np.clip((2.6 * u - .5) / .9, 0, 1)) - .3 * np.exp(-9 * (2.6 * u - 1.55) ** 2)) * end, -.3)}
 
@@ -5374,6 +5491,7 @@ class carve:
             raise Wrong("carve: f is a function of places, as surface() takes it, or a Mesh, not " + type(f).__name__)
         self.f, self.lo, self.hi = _OnMesh(f) if isinstance(f, Mesh) else f, *(None if x is None else _f64(x) for x in (lo, hi))
         self._new, self._laid, self._pieces, self._all = [], [], [], None
+        self._soft = None
         self._of, self._flows = [], 0                                           # of each stroke: which lines run into it, over 0, and what it was called
 
     def wrinkles(self, lines, wide, high=None, mirror=False, taper=.3, uneven=.3):
@@ -5413,6 +5531,8 @@ class carve:
                 pass
             raise Wrong(f"{kind}: {name} is one number, one for each of the {len(lines)} lines, or for each line one a point")
         wides, highs = each("wide", wide), each("high", high) if high is not None else [(None, False)] * len(lines)
+        if kind == "wrinkles" and (up_ := [float(np.min(h)) for h, _ in highs if h is not None]) and min(up_) < 0:
+            _shown({"wrong": [f"wrinkles: high={min(up_):.2g} stands out as a ridge, {-min(up_) * 1e3:.2g} mm high: below 0 is no depth here. Fix: high={-min(up_):.2g} for a groove, veins() for a ridge"]})
         drawn, self._flows = [], self._flows + 1
         low, top = np.full((len(lines), 3), np.inf), np.full((len(lines), 3), -np.inf)
         for i, (x, (w, w_), (h, h_)) in enumerate(zip(lines, wides, highs)):
@@ -5939,7 +6059,27 @@ class carve:
             raise Wrong("carve: there is no form under it: c.high(p) is how far it stands out", "ra.carve(f, lo, hi) for a field")
         if isinstance(self.f, _OnMesh):
             raise Wrong("carve: under it is a mesh, and no field", "m.v + m.point_ways() * c.high(m.v)[:, None], or low.dented(c.high(maps[\"p\"]))")
-        return np.asarray(self.f(p)) - self.high(p)
+        return np.asarray(self.f(p)) - (self._asked(_places("carve", p), self._rounded(_cell))[0] if _cell and "wrinkles" in (k for _, k in self._of) else self.high(p))
+
+    def _rounded(self, cell):
+        """All strokes as surface() takes them on cells so wide: a wrinkle ends below in a keen edge, which cells cut into a row of teeth. So its bottom is as round as they can show, and as deep."""
+        o = self._ready()
+        if self._soft is None or self._soft[0] is not o or self._soft[1] != cell:
+            section, thin = o["section"].copy(), []
+            for i, (_, kind) in enumerate(self._of):
+                if kind != "wrinkles":
+                    continue
+                k, r = int(o["start"][i]), min(1.2 * cell / max(float(np.median(self._laid[i][2])), 1e-12), .5)
+                y = _line_kinds(r)["wrinkles"][1]
+                wide, high = float(np.max(self._laid[i][2])) / 1.6, float(np.max(np.abs(self._laid[i][3])))
+                thin += [(wide, high, i)] if wide < 2.6 * cell and high > .7 * cell else []
+                section[k:k + len(y)] = y * np.sign(section[k + len(y) // 2])
+            self._soft = o, cell, {**o, "section": section}
+            if thin:
+                wide, high, i = min(thin)
+                _shown({"wrong": [f"wrinkles: a line {wide * 1e3:.2g} mm wide and {high * 1e3:.2g} deep, round {self._laid[i][0][len(self._laid[i][0]) // 2].round(3).tolist()}, is {wide / cell:.2g} cells of surface() wide: its "
+                                  f"rolls come out ragged. Fix: wide={3 * cell:.2g}, or cell={wide / 3:.2g} and fewer() after, or finer lines into the picture: low.dented(c.high(maps[\"p\"]))"]})
+        return self._soft[2]
 
 
 def wrinkles(f, lines, wide, high=None, **more):
@@ -8693,9 +8833,29 @@ def sheet(outline, on, cell, lines=None, rim=(), mat="Body"):
     m.at, m.lines = at, {name: r["e"][of == name].astype(np.int64) for name, *_ in known}
     lost = [name for name, x in m.lines.items() if not len(x)]
     gone += [f"nothing of {', '.join(lost)} lies within the outline"] if lost else []
+    gone += _crossed(known[0][1][0], at, f) if len(o) == 1 else []
     if gone:
         m.told = _shown({"wrong": [f"sheet: {x}" for x in gone]})
     return m
+
+
+def _crossed(x, at, f):
+    """What an outline that runs over itself leaves out, or why it is no four-sided thing, in words. A bow tie drawn in one line, with more places, comes as it is drawn."""
+    x = x[:-1] if len(x) > 1 and (x[0] == x[-1]).all() else x
+    turn = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]           # noqa: E731
+    round_, got = abs(turn(x, np.roll(x, -1, 0)).sum() / 2), np.abs(turn(at[f[:, 1]] - at[f[:, 0]], at[f[:, 2]] - at[f[:, 0]])).sum() / 2
+    if not (len(x) == 4 or round_ > 1.01 * got) or len(x) > 3000:
+        return []
+    a, b = x, np.roll(x, -1, 0)
+    side = turn((b - a)[:, None], x[None] - a[:, None])                         # of each edge, on which side each place lies
+    cuts = side * np.roll(side, -1, 1) < 0
+    cuts &= cuts.T
+    if not cuts.any():
+        return []
+    i, k = _first(cuts)
+    t = side[k, i] / (side[k, i] - side[k, (i + 1) % len(x)])
+    return [f"its outline crosses itself at {(a[i] + (b[i] - a[i]) * t).round(4).tolist()}, between its places {i} and {(i + 1) % len(x)}, and {k} and {(k + 1) % len(x)}" + (", so it comes as two triangles" if len(x) == 4 else
+            f": what it goes round twice, {100 * (round_ / got - 1):.0f} % of the rest, is left open") + ". Fix: its places one after another along its edge, round it once"]
 
 
 def outline(p, lines):

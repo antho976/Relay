@@ -377,5 +377,15 @@ for f in MADE:
         bad.append(f.__name__)
         print("BAD ", f"{f.__name__}, after {n}: {type(e).__name__}: {str(e)[:600]}", flush=True)
     print("ok  " if len(bad) == had else "    ", f"{f.__name__}: {n}, {time.time() - t:.0f} s", flush=True)
+# A line that goes by what it is to break: told when the run ends, unless it broke another thing.
+for z_, says_ in ((3, 1), (1, 0)):
+    ra._misses.clear()
+    wall_ = ra.solid.box((2, .24, 1.4), at=(0, 0, .7))
+    for x_ in (0, 9):                       # asked of two walls, and only one is reached
+        wall_.move(at=(x_, 0, 0)).broken(of="brick", along=[(-1.2, 0, z_), (1.2, 0, z_)])
+    what_, right_ = f"broken along a line {'over the wall: told' if says_ else 'through one of two: no word'}", sum(x is not True for x in ra._misses.values()) == says_
+    print("ok  " if right_ else "BAD ", what_, "" if right_ else ra._misses, flush=True)
+    bad += [] if right_ else [what_]
+ra._misses.clear()
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
