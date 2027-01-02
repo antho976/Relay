@@ -100,7 +100,7 @@ static float cost_of(const Round *w, const Chain *c, const Floats *may, size_t k
         pad = pads ? pad / (float)pads : 0.f;
         across = pads ? across / (float)pads : 0.f;
         past = pads ? past / (float)pads : 0.f;
-        return 60.f * deep * deep + 4.f * deep + (k + 2 == c->n ? gap * gap + 2.f * pad * pad + pad + .8f * across + past : k ? .15f * gap * gap + .1f * pad * pad : 0.f);
+        return 60.f * deep * deep + 4.f * deep + (k + 2 == c->n ? gap * gap + 2.f * pad * pad + pad + 1.6f * across + past : k ? .15f * gap * gap + .1f * pad * pad : 0.f);
     }
     return 60.f * deep * deep + 4.f * deep + gap * gap + .25f * sum * sum;
 }
@@ -108,7 +108,7 @@ static float cost_of(const Round *w, const Chain *c, const Floats *may, size_t k
 static float ease(const Chain *c, size_t k, float by, float swing, float roll, float before, float *share_) {
     const float lo = AT(c->lo, k), hi = AT(c->hi, k), at = hi > lo ? (by - lo) / (hi - lo) : 0.f;
     *share_ = at;
-    return (k ? .12f * (at - before) * (at - before) : 0.f) + (c->swing > 0.f && !k ? .04f * (swing / c->swing) * (swing / c->swing) : 0.f) + (c->roll > 0.f && !k ? .04f * (roll / c->roll) * (roll / c->roll) : 0.f);
+    return (k ? (c->over ? .3f : .12f) * (at - before) * (at - before) : 0.f) + (c->swing > 0.f && !k ? .04f * (swing / c->swing) * (swing / c->swing) : 0.f) + (c->roll > 0.f && !k ? .04f * (roll / c->roll) * (roll / c->roll) : 0.f);
 }
 static V3 aside(const Chain *c) { return unit(cross(AT(c->hinge, 0), sub(AT(c->at, 1), AT(c->at, 0)))); }
 

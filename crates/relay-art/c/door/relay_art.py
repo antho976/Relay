@@ -9456,7 +9456,8 @@ def grasp(joints, r, on, limits=None, swing=None, press=.1, skin=None):
             lo, hi = np.broadcast_to(np.asarray(few, np.float64), (len(d), 2)).T
         elif ways:
             now[0] = _between(d[0], ways[0]) if kind == "thumb" else float(np.degrees(np.arctan2(d[0] @ ways[2], d[0] @ ways[0])))
-            lo, hi = _f64([(now[0] - 45, now[0] + 45), (0, 60), (0, 80)] if kind == "thumb" else [(-20, 95), (0, 112), (0, 80)]).T
+            # A thumb's root stands off the hand by no more than some 75 degrees, the web holds it.
+            lo, hi = _f64([(now[0] - 45, max(now[0], min(now[0] + 45, 76))), (0, 60), (0, 80)] if kind == "thumb" else [(-20, 95), (0, 112), (0, 80)]).T
         else:
             lo, hi = _f64([(-60, 100)] + [(0, 100)] * (len(d) - 1)).T
         lo, hi = (np.resize(x, len(d)) if len(x) > len(d) else np.r_[x, np.full(len(d) - len(x), x[-1])] for x in (lo, hi))
@@ -9487,7 +9488,7 @@ def grasp(joints, r, on, limits=None, swing=None, press=.1, skin=None):
         elif asks[i]["over"] and n > 2 and flat > .6 * thick[-1]:
             o.told.append(f"grasp: {k} does not close: its pad stands {_mm(flat)} off what it would press. Fix: its root nearer, or longer bones")
         elif n > 2 and not asks[i]["over"] and o.off[k][-1] > .8 * thick[-2:].mean():
-            o.told.append(f"grasp: {k} does not close: its last bone stands {_mm(o.off[k][-1])} off" + (f", joint {1 + int(np.argmax(full[1:]))} bent as far as it goes" if full[1:].any() else "") + ". Fix: the hand nearer, or what it holds thicker there")
+            o.told.append(f"grasp: {k} does not close: its last bone stands {_mm(o.off[k][-1])} off" + (f", joint {1 + int(np.argmax(full[1:]))} from the root at its limit of {o.bend[k][1 + int(np.argmax(full[1:]))]:.0f} degrees" if full[1:].any() else "") + ". Fix: the hand nearer, or what it holds thicker there")
         if least < -.4 * thick.max():
             o.told.append(f"grasp: {k} still lies {_mm(-least)} deep in it. Fix: its root further off")
     o.skin = None if skin is None else _closed(skin, J, named, {k: _f64(x["at"]) for k, x in zip(chains, asks)}, {k: (_f64(x["r"]), _f64(x["hinge"])) for k, x in zip(chains, asks)}, o)

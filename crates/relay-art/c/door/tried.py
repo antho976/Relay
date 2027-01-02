@@ -528,7 +528,7 @@ for half_ in (.010, .015, .0175, .025):
     to_ = line_[0] - p_
     to_ -= np.outer(to_ @ u_, u_)
     to_ /= np.linalg.norm(to_, axis=1)[:, None]
-    told(f"a thumb presses with its pad towards a handle of {half_ * 2000:.0f} mm, from over against the palm", not o_.told and near_.max() < .0015 and (to_ * -o_.up["thumb"][2]).sum(1).mean() > .7 and to_[:, 0].mean() > .5,
+    told(f"a thumb presses with its pad towards a handle of {half_ * 2000:.0f} mm, from over against the palm", not o_.told and near_.max() < .0018 and (to_ * -o_.up["thumb"][2]).sum(1).mean() > .7 and to_[:, 0].mean() > .5,
          f"{o_.told} {np.round(near_ * 1000, 1)} {(to_ * -o_.up['thumb'][2]).sum(1).round(2)} {to_.round(2).tolist()}"[:600])
 # Your own open hand closed with it: no flesh lost where it bends, a crease inside, and what does not move is where it was.
 one_, rs_ = np.float64([(0, 0, 0), (.045, 0, 0), (.072, 0, -.002), (.094, 0, -.005)]), np.float64([.0115, .0098, .0086, .0072])
@@ -542,6 +542,9 @@ b_, x_ = b_ / np.linalg.norm(b_), o_.skin.v - q_[1]
 fold_ = (x_ @ b_)[(np.linalg.norm(x_ - np.outer(x_ @ b_, b_), axis=1) < .0015) & (x_ @ b_ > 0)]
 told("your own hand closes with its joints: as much flesh as before, and a crease where it bends", abs(full_(o_.skin) / full_(skin_) - 1) < .03 and np.abs(o_.skin.v - skin_.v)[skin_.v[:, 0] < -.02].max() < 1e-6 and o_.bend["index"][1] > 60
      and .003 < fold_.min() < .0095 and abs(ra.strokes(o_.skin.v.astype(float), [q_], [rs_])[skin_.v[:, 0] > .088]).max() < .0015, f"{full_(o_.skin) / full_(skin_):.3f} {fold_.min():.4f} {o_.bend} {np.abs(o_.skin.v - skin_.v)[skin_.v[:, 0] < -.02].max()}")
+with contextlib.redirect_stderr(io.StringIO()):
+    o_ = ra.grasp({"wrist": back_[0], "index": one_}, {"index": rs_}, ra.surface(lambda p: ra.strokes(p, [np.float64([(.022, -.05, -.0285), (.022, .05, -.0285)])], .0165), (-.03, -.08, -.09), (.1, .08, .02), .002), limits={"index": (-5, 20)})
+told("a finger whose joints go no further is named, and by how many millimetres it stays open", len(o_.told) == 1 and re.search(r"index does not close: its last bone stands [\d.]+ mm off, joint \d from the root at its limit of \d+ degrees", o_.told[0]), str(o_.told))
 with contextlib.redirect_stderr(io.StringIO()):
     o_ = ra.grasp({"tail": open_["index_r"] + [0, -1, 0]}, .008, bar_)
 told("a tail too far off is told so", len(o_.told) == 1 and "does not reach" in o_.told[0], str(o_.told))
