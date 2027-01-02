@@ -1,1028 +1,1028 @@
-20	act	run	all 1
-40	act	run	bad 16
-263	act	run	beasts
-30	act	run	people
+34	act	run	all 1
+64	act	run	bad 16
+389	act	run	beasts
+44	act	run	people
 2	act	run	torn
-23	act	threads	all 8
+27	act	threads	all 8
 2	adopt	run	body
 1	adopt	run	card
 4	adopt	run	full
-16	adopt	run	light
-117	adopt	run	spoilt 150
-6	adopt	threads	race 4
-16	ask	run	beside 6
-309	ask	run	calls 15
-251	ask	run	card 6 0 4
-816	ask	run	card 6 4 9
+15	adopt	run	light
+108	adopt	run	spoilt 150
+5	adopt	threads	race 4
+14	ask	run	beside 6
+298	ask	run	calls 15
+224	ask	run	card 6 0 4
+759	ask	run	card 6 4 9
 1	ask	run	cut 400
 3	ask	run	files 1500
-43	ask	run	jpegs 6000
-29	ask	run	laid 2
-335	ask	run	looks 1
+53	ask	run	jpegs 6000
+25	ask	run	laid 2
+323	ask	run	looks 1
 2	ask	run	meant 1
 2	ask	run	newer 1
-15	ask	run	read 3000
-7	ask	run	soft 1
+13	ask	run	read 3000
+6	ask	run	soft 1
 4	ask	run	words 6000
-75	ask	threads	calls 8
-298	ask	threads	card 1
-4	base	run	1
+62	ask	threads	calls 8
+220	ask	threads	card 1
+5	base	run	1
 6	base	run	7
 8	base	threads	3
 1	beast	run	fly 1 60
-360	beast	run	gape 6 0 3
-525	beast	run	gape 6 12 15
-367	beast	run	gape 6 15 18
-533	beast	run	gape 6 18 21
-580	beast	run	gape 6 21 24
-792	beast	run	gape 6 24 27
-398	beast	run	gape 6 3 6
-312	beast	run	gape 6 6 9
-349	beast	run	gape 6 9 12
-163	beast	run	made 1 0 2
-255	beast	run	made 1 12 14
-151	beast	run	made 1 16 18
-143	beast	run	made 1 20 22
-206	beast	run	made 1 24 26
-206	beast	run	made 1 4 6
-148	beast	run	made 1 8 10
-107	beast	run	made 2 10 12
-161	beast	run	made 2 14 16
-191	beast	run	made 2 18 20
-223	beast	run	made 2 2 4
-220	beast	run	made 2 22 24
-84	beast	run	made 2 26 27
-149	beast	run	made 2 6 8
-142	beast	run	odd 1 5
-140	beast	run	saddle 0 14
-108	beast	run	saddle 14 27
-68	beast	threads	made 4 4 6
-50	beside	run	cuts 24
-2	beside	run	ground 6
-90	beside	run	odd 24
-64	beside	run	right 2
-151	beside	run	two 1
-179	beside	run	wrong 3
+449	beast	run	gape 6 0 3
+659	beast	run	gape 6 12 15
+457	beast	run	gape 6 15 18
+659	beast	run	gape 6 18 21
+700	beast	run	gape 6 21 24
+958	beast	run	gape 6 24 27
+495	beast	run	gape 6 3 6
+390	beast	run	gape 6 6 9
+423	beast	run	gape 6 9 12
+192	beast	run	made 1 0 2
+298	beast	run	made 1 12 14
+172	beast	run	made 1 16 18
+175	beast	run	made 1 20 22
+249	beast	run	made 1 24 26
+237	beast	run	made 1 4 6
+173	beast	run	made 1 8 10
+133	beast	run	made 2 10 12
+166	beast	run	made 2 14 16
+228	beast	run	made 2 18 20
+273	beast	run	made 2 2 4
+270	beast	run	made 2 22 24
+105	beast	run	made 2 26 27
+184	beast	run	made 2 6 8
+171	beast	run	odd 1 5
+175	beast	run	saddle 0 14
+134	beast	run	saddle 14 27
+77	beast	threads	made 4 4 6
+70	beside	run	cuts 24
+3	beside	run	ground 6
+130	beside	run	odd 24
+109	beside	run	right 2
+214	beside	run	two 1
+275	beside	run	wrong 3
 1	beside	threads	ground 2
-15	beside	threads	odd 6
-81	beside	threads	wrong 1
-23	bird	run	fold 0 5
-27	bird	run	fold 10 14
-27	bird	run	fold 5 10
-9	bird	run	made 1 0 3
-12	bird	run	made 1 12 14
-11	bird	run	made 1 6 9
+17	beside	threads	odd 6
+84	beside	threads	wrong 1
+19	bird	run	fold 0 5
+20	bird	run	fold 10 14
+19	bird	run	fold 5 10
+8	bird	run	made 1 0 3
+9	bird	run	made 1 12 14
+8	bird	run	made 1 6 9
 6	bird	run	made 2 3 6
-8	bird	run	made 2 9 12
-34	bird	run	move 0 7
-35	bird	run	move 7 14
-12	bird	run	odd 1 4
-7	bird	threads	made 4 2 4
-703	bones	run	bad 60
-86	bones	run	found 3
-13	bones	run	given
-99	bones	run	said
-53	bones	run	wrong 3
-65	bones	threads	found 8
-3	brush	run	all
-68	brush	run	spoilt 400
-25	brush	threads	race 4
-49	built	run	back ../tests/whole/small.star 150
+7	bird	run	made 2 9 12
+31	bird	run	move 0 7
+29	bird	run	move 7 14
+11	bird	run	odd 1 4
+5	bird	threads	made 4 2 4
+727	bones	run	bad 60
+87	bones	run	found 3
+15	bones	run	given
+101	bones	run	said
+39	bones	run	wrong 3
+63	bones	threads	found 8
+2	brush	run	all
+87	brush	run	spoilt 400
+22	brush	threads	race 4
+38	built	run	back ../tests/whole/small.star 150
 1	built	run	form
 1	built	run	told 1
-56	built	run	torn ../tests/whole/small.star
-7	built	run	within
-43	built	threads	back ../tests/whole/small.star 5
-1	call	run	all ../tests/c_recipe/brushes.txt
-20	call	run	all ../tests/c_recipe/calls.txt
-19	call	run	all ../tests/c_recipe/caves.txt
+42	built	run	torn ../tests/whole/small.star
+5	built	run	within
+31	built	threads	back ../tests/whole/small.star 5
+2	call	run	all ../tests/c_recipe/brushes.txt
+29	call	run	all ../tests/c_recipe/calls.txt
+22	call	run	all ../tests/c_recipe/caves.txt
 4	call	run	all ../tests/c_recipe/clay.txt
-7	call	run	all ../tests/c_recipe/clip.txt
+8	call	run	all ../tests/c_recipe/clip.txt
 9	call	run	all ../tests/c_recipe/cloth.txt
-1	call	run	all ../tests/c_recipe/comb.txt
-2	call	run	all ../tests/c_recipe/edit.txt
+2	call	run	all ../tests/c_recipe/comb.txt
+3	call	run	all ../tests/c_recipe/edit.txt
 1	call	run	all ../tests/c_recipe/far.txt
-20	call	run	all ../tests/c_recipe/figure.txt
-13	call	run	all ../tests/c_recipe/fish.txt
-23	call	run	all ../tests/c_recipe/forged.txt
-10	call	run	all ../tests/c_recipe/form.txt
-74	call	run	all ../tests/c_recipe/form_seen.txt
-275	call	run	all ../tests/c_recipe/goods.txt
-19	call	run	all ../tests/c_recipe/insects.txt
+24	call	run	all ../tests/c_recipe/figure.txt
+16	call	run	all ../tests/c_recipe/fish.txt
+28	call	run	all ../tests/c_recipe/forged.txt
+11	call	run	all ../tests/c_recipe/form.txt
+82	call	run	all ../tests/c_recipe/form_seen.txt
+335	call	run	all ../tests/c_recipe/goods.txt
+25	call	run	all ../tests/c_recipe/insects.txt
 1	call	run	all ../tests/c_recipe/opened_written.txt
-2	call	run	all ../tests/c_recipe/painting.txt
-6	call	run	all ../tests/c_recipe/pictures.txt
+3	call	run	all ../tests/c_recipe/painting.txt
+7	call	run	all ../tests/c_recipe/pictures.txt
 1	call	run	all ../tests/c_recipe/posed.txt
 1	call	run	all ../tests/c_recipe/rigged.txt
-15	call	run	all ../tests/c_recipe/robots.txt
-1	call	run	all ../tests/c_recipe/rolling.txt
+20	call	run	all ../tests/c_recipe/robots.txt
+2	call	run	all ../tests/c_recipe/rolling.txt
 2	call	run	all ../tests/c_recipe/serpents.txt
 1	call	run	all ../tests/c_recipe/stages_written.txt
-1	call	run	all ../tests/c_recipe/struck.txt
-13	call	run	all ../tests/c_recipe/worn.txt
-91	call	run	all ../tests/c_recipe/written.txt
-3	call	run	asked
+2	call	run	all ../tests/c_recipe/struck.txt
+14	call	run	all ../tests/c_recipe/worn.txt
+113	call	run	all ../tests/c_recipe/written.txt
+4	call	run	asked
 1	call	run	refused ../tests/c_recipe/brushes_refused.txt
 1	call	run	refused ../tests/c_recipe/comb_refused.txt
 1	call	run	refused ../tests/c_recipe/edit_refused.txt
 1	call	run	refused ../tests/c_recipe/far_refused.txt
-7	call	run	refused ../tests/c_recipe/goods_refused.txt
-1	call	run	refused ../tests/c_recipe/mistakes.txt
+9	call	run	refused ../tests/c_recipe/goods_refused.txt
+2	call	run	refused ../tests/c_recipe/mistakes.txt
 1	call	run	refused ../tests/c_recipe/opened_refused.txt
-1	call	run	refused ../tests/c_recipe/pictures_refused.txt
+2	call	run	refused ../tests/c_recipe/pictures_refused.txt
 1	call	run	refused ../tests/c_recipe/posed_refused.txt
-17	call	run	refused ../tests/c_recipe/refused.txt
+21	call	run	refused ../tests/c_recipe/refused.txt
 1	call	run	refused ../tests/c_recipe/refused_painting.txt
 1	call	run	refused ../tests/c_recipe/refused_rolling.txt
 1	call	run	refused ../tests/c_recipe/rigged_refused.txt
 1	call	run	refused ../tests/c_recipe/struck_refused.txt
-100	call	run	shown ../tests/c_recipe/refused.txt
-14	call	run	spoil ../tests/c_recipe/brushes.txt 3000
-33	call	run	spoil ../tests/c_recipe/calls.txt 6000
-27	call	run	spoil ../tests/c_recipe/caves.txt 1500
-15	call	run	spoil ../tests/c_recipe/clay.txt 3000
-21	call	run	spoil ../tests/c_recipe/clip.txt 3000
-20	call	run	spoil ../tests/c_recipe/cloth.txt 3000
-15	call	run	spoil ../tests/c_recipe/comb.txt 3000
-8	call	run	spoil ../tests/c_recipe/edit.txt 1500
-3	call	run	spoil ../tests/c_recipe/far.txt 600
-20	call	run	spoil ../tests/c_recipe/figure.txt 3000
+138	call	run	shown ../tests/c_recipe/refused.txt
+17	call	run	spoil ../tests/c_recipe/brushes.txt 3000
+43	call	run	spoil ../tests/c_recipe/calls.txt 6000
+35	call	run	spoil ../tests/c_recipe/caves.txt 1500
+18	call	run	spoil ../tests/c_recipe/clay.txt 3000
+26	call	run	spoil ../tests/c_recipe/clip.txt 3000
+24	call	run	spoil ../tests/c_recipe/cloth.txt 3000
+19	call	run	spoil ../tests/c_recipe/comb.txt 3000
+9	call	run	spoil ../tests/c_recipe/edit.txt 1500
+4	call	run	spoil ../tests/c_recipe/far.txt 600
+24	call	run	spoil ../tests/c_recipe/figure.txt 3000
 3	call	run	spoil ../tests/c_recipe/fish.txt 300
-26	call	run	spoil ../tests/c_recipe/forged.txt 3000
-8	call	run	spoil ../tests/c_recipe/form.txt 600
-56	call	run	spoil ../tests/c_recipe/form_seen.txt 300
-18	call	run	spoil ../tests/c_recipe/goods.txt 300
-18	call	run	spoil ../tests/c_recipe/insects.txt 300
+33	call	run	spoil ../tests/c_recipe/forged.txt 3000
+10	call	run	spoil ../tests/c_recipe/form.txt 600
+65	call	run	spoil ../tests/c_recipe/form_seen.txt 300
+22	call	run	spoil ../tests/c_recipe/goods.txt 300
+22	call	run	spoil ../tests/c_recipe/insects.txt 300
 1	call	run	spoil ../tests/c_recipe/opened_written.txt 300
-14	call	run	spoil ../tests/c_recipe/painting.txt 3000
-5	call	run	spoil ../tests/c_recipe/pictures.txt 400
-10	call	run	spoil ../tests/c_recipe/posed.txt 1500
-9	call	run	spoil ../tests/c_recipe/rigged.txt 2000
-42	call	run	spoil ../tests/c_recipe/robots.txt 300
-11	call	run	spoil ../tests/c_recipe/rolling.txt 2000
-6	call	run	spoil ../tests/c_recipe/serpents.txt 1000
-4	call	run	spoil ../tests/c_recipe/stages_written.txt 1500
-11	call	run	spoil ../tests/c_recipe/struck.txt 2000
-31	call	run	spoil ../tests/c_recipe/worn.txt 3000
-6	call	run	spoil ../tests/c_recipe/written.txt 500
+17	call	run	spoil ../tests/c_recipe/painting.txt 3000
+6	call	run	spoil ../tests/c_recipe/pictures.txt 400
+12	call	run	spoil ../tests/c_recipe/posed.txt 1500
+12	call	run	spoil ../tests/c_recipe/rigged.txt 2000
+53	call	run	spoil ../tests/c_recipe/robots.txt 300
+13	call	run	spoil ../tests/c_recipe/rolling.txt 2000
+7	call	run	spoil ../tests/c_recipe/serpents.txt 1000
+5	call	run	spoil ../tests/c_recipe/stages_written.txt 1500
+15	call	run	spoil ../tests/c_recipe/struck.txt 2000
+36	call	run	spoil ../tests/c_recipe/worn.txt 3000
+8	call	run	spoil ../tests/c_recipe/written.txt 500
 78	call	threads	race ../tests/c_recipe/calls.txt 4
-14	call	threads	race ../tests/c_recipe/cloth.txt 4
-11	call	threads	race ../tests/c_recipe/worn.txt 4
+16	call	threads	race ../tests/c_recipe/cloth.txt 4
+13	call	threads	race ../tests/c_recipe/worn.txt 4
 2	caught	run	odd
-15	caught	run	told
+20	caught	run	told
 14	caught	threads	race 4
-374	cave	run	cave
-322	cave	run	cave rims
-3	cave	run	crypt
-185	cave	run	mine
-214	cave	run	mine rims
-276	cave	run	spoilt 60
+232	cave	run	cave
+196	cave	run	cave rims
+2	cave	run	crypt
+118	cave	run	mine
+132	cave	run	mine rims
+182	cave	run	spoilt 60
 1	cave	run	told
-155	cave	run	walk
-207	cave	threads	race 3
-260	check	run	auto ../tests/mixed/look_far_states.star
-30	check	run	auto ../tests/whole/auto.star
+102	cave	run	walk
+126	cave	threads	race 3
+236	check	run	auto ../tests/mixed/look_far_states.star
+27	check	run	auto ../tests/whole/auto.star
 2	check	run	far ../tests/whole/far_urchin.star
 1	check	run	file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 2	check	run	pairs ../tests/whole/pairs.star
 2	check	run	places 1
-7	check	run	rules 25000
-45	check	run	spoilt 1
+6	check	run	rules 25000
+38	check	run	spoilt 1
 6	check	run	told ../tests/whole/told.star
-21	check	threads	spoilt 4
-416	clay	run	fuzz 100
-113	clay	run	known
-912	clay	run	looks 1
-404	clay	run	made 24
-127	clay	run	shaped 1
-9	clay	run	steep 1 55
-35	clay	threads	race 3
-464	cloth	run	falls
-26	cloth	run	fork
-256	cloth	run	fuzz 600
-31	cloth	run	pulls
-213	cloth	run	sewn
-318	cloth	run	spoilt 24
-403	cloth	run	wear 1
-410	cloth	run	whole
-1145	cloth	threads	race 4
-151	cloth	threads	wear 8
-4	comb	run	drawn 0
-3	comb	run	drawn 1
-3	comb	run	drawn 2
-3	comb	run	drawn 3
-395	comb	run	far 1
-28	comb	run	lies 1
-220	comb	run	made 60 1
-176	comb	run	made 60 2
-576	comb	run	odd 120
-67	comb	threads	made 12 3
-32	cord	run	lies
-495	cord	run	spoilt 24
-6	cord	run	wrongs
-869	cord	threads	race 4
-58	crack	run	apart 1
-76	crack	run	bad 60
-5	crack	run	dents 1
-79	crack	run	torn 1
-206	crack	run	weight 24
-50	crack	threads	apart 8
+17	check	threads	spoilt 4
+307	clay	run	fuzz 100
+93	clay	run	known
+835	clay	run	looks 1
+361	clay	run	made 24
+122	clay	run	shaped 1
+7	clay	run	steep 1 55
+33	clay	threads	race 3
+329	cloth	run	falls
+19	cloth	run	fork
+184	cloth	run	fuzz 600
+21	cloth	run	pulls
+155	cloth	run	sewn
+241	cloth	run	spoilt 24
+297	cloth	run	wear 1
+307	cloth	run	whole
+813	cloth	threads	race 4
+127	cloth	threads	wear 8
+5	comb	run	drawn 0
+5	comb	run	drawn 1
+4	comb	run	drawn 2
+4	comb	run	drawn 3
+476	comb	run	far 1
+33	comb	run	lies 1
+286	comb	run	made 60 1
+231	comb	run	made 60 2
+663	comb	run	odd 120
+75	comb	threads	made 12 3
+27	cord	run	lies
+421	cord	run	spoilt 24
+5	cord	run	wrongs
+637	cord	threads	race 4
+49	crack	run	apart 1
+65	crack	run	bad 60
+4	crack	run	dents 1
+58	crack	run	torn 1
+191	crack	run	weight 24
+37	crack	threads	apart 8
 3	crack	threads	dents 8
-68	crack	threads	torn 8
+45	crack	threads	torn 8
 1	decal	run	lies
 1	decal	run	refused
-137	decal	run	sheets
+122	decal	run	sheets
 1	decal	run	skins
 1	decal	run	spoilt 60
 30	decal	threads	race 3
 2	delaunay	run	1
 1	delaunay	run	2
-140	delaunay	run	sheets
-165	delaunay	run	sheets spoilt
+154	delaunay	run	sheets
+175	delaunay	run	sheets spoilt
 1	delaunay	run	spoilt
-14	door	run	boned
-562	door	run	coated
-7	door	run	drawn
+21	door	run	boned
+756	door	run	coated
+9	door	run	drawn
 1	door	run	facing
-14	door	run	furred
-204	door	run	jobs
+19	door	run	furred
+276	door	run	jobs
 1	door	run	sheets
-81	door	run	spoilt 120
-231	door	run	sunken
-21	door	run	told
+97	door	run	spoilt 120
+300	door	run	sunken
+28	door	run	told
 2	door	run	wrong
-338	door	threads	coated
+426	door	threads	coated
 1	door	threads	facing
-292	door	threads	race 3
-160	door	threads	sunken
-505	drape	run	falls
-398	drape	run	gathers 0
-396	drape	run	gathers 1
-90	drape	run	gathers 2
-294	drape	run	gathers 3
+360	door	threads	race 3
+211	door	threads	sunken
+409	drape	run	falls
+327	drape	run	gathers 0
+326	drape	run	gathers 1
+73	drape	run	gathers 2
+251	drape	run	gathers 3
 6	drape	run	gathers 4
-466	drape	run	gathers 5
-577	drape	run	gathers 6
-123	drape	run	hauled 0
-130	drape	run	hauled 1
-99	drape	run	hauled 2
-62	drape	run	hauled 3
-163	drape	run	hauled 4
-88	drape	run	hauled 5
-124	drape	run	held 0
-915	drape	run	held 1
-362	drape	run	held 2
-65	drape	run	held 3
-156	drape	run	layers 0
-208	drape	run	layers 1
-235	drape	run	layers 2
-208	drape	run	layers 3
-248	drape	run	layers 4
-235	drape	run	pleats 0
-181	drape	run	pleats 1
-186	drape	run	pleats 2
-247	drape	run	pleats 3
-35	drape	run	pleats 4
-46	drape	run	pleats 5
+394	drape	run	gathers 5
+441	drape	run	gathers 6
+99	drape	run	hauled 0
+104	drape	run	hauled 1
+81	drape	run	hauled 2
+51	drape	run	hauled 3
+131	drape	run	hauled 4
+72	drape	run	hauled 5
+100	drape	run	held 0
+728	drape	run	held 1
+287	drape	run	held 2
+51	drape	run	held 3
+132	drape	run	layers 0
+180	drape	run	layers 1
+205	drape	run	layers 2
+178	drape	run	layers 3
+216	drape	run	layers 4
+205	drape	run	pleats 0
+160	drape	run	pleats 1
+163	drape	run	pleats 2
+213	drape	run	pleats 3
+31	drape	run	pleats 4
+40	drape	run	pleats 5
 1	drape	run	pleats 6
-284	drape	run	poles 0
-103	drape	run	poles 1
-278	drape	run	poles 2
-238	drape	run	poles 3
+191	drape	run	poles 0
+72	drape	run	poles 1
+206	drape	run	poles 2
+158	drape	run	poles 3
 2	drape	run	refused
-454	drape	run	spoilt 150 75
-219	drape	run	spoilt 75
-4	drape	run	taut
-197	drape	threads	falls
-116	drape	threads	gathers 0
-117	drape	threads	gathers 1
+369	drape	run	spoilt 150 75
+177	drape	run	spoilt 75
+3	drape	run	taut
+185	drape	threads	falls
+125	drape	threads	gathers 0
+123	drape	threads	gathers 1
 26	drape	threads	gathers 2
-88	drape	threads	gathers 3
+98	drape	threads	gathers 3
 2	drape	threads	gathers 4
-140	drape	threads	gathers 5
-167	drape	threads	gathers 6
-76	drape	threads	hauled 0
-75	drape	threads	hauled 1
-61	drape	threads	hauled 2
-41	drape	threads	hauled 3
-96	drape	threads	hauled 4
-55	drape	threads	hauled 5
-43	drape	threads	held 0
-356	drape	threads	held 1
-137	drape	threads	held 2
-23	drape	threads	held 3
-72	drape	threads	layers 0
-96	drape	threads	layers 1
-110	drape	threads	layers 2
-96	drape	threads	layers 3
-114	drape	threads	layers 4
-136	drape	threads	pleats 0
-101	drape	threads	pleats 1
-98	drape	threads	pleats 2
-129	drape	threads	pleats 3
-18	drape	threads	pleats 4
-24	drape	threads	pleats 5
+149	drape	threads	gathers 5
+165	drape	threads	gathers 6
+68	drape	threads	hauled 0
+67	drape	threads	hauled 1
+55	drape	threads	hauled 2
+36	drape	threads	hauled 3
+87	drape	threads	hauled 4
+50	drape	threads	hauled 5
+40	drape	threads	held 0
+322	drape	threads	held 1
+123	drape	threads	held 2
+21	drape	threads	held 3
+66	drape	threads	layers 0
+89	drape	threads	layers 1
+102	drape	threads	layers 2
+88	drape	threads	layers 3
+104	drape	threads	layers 4
+120	drape	threads	pleats 0
+90	drape	threads	pleats 1
+88	drape	threads	pleats 2
+115	drape	threads	pleats 3
+16	drape	threads	pleats 4
+21	drape	threads	pleats 5
 1	drape	threads	pleats 6
-114	drape	threads	poles 0
-41	drape	threads	poles 1
-129	drape	threads	poles 2
-99	drape	threads	poles 3
-95	dress	run	odd 40 0/4
-160	dress	run	odd 40 1/4
-118	dress	run	odd 40 2/4
-111	dress	run	odd 40 3/8
-457	dress	run	odd 40 7/8
-193	dress	run	worn 1
-290	dress	run	worn 3
-156	dress	threads	worn 4
-3	edit	run	known
-4	edit	run	wild 1 400
+101	drape	threads	poles 0
+38	drape	threads	poles 1
+112	drape	threads	poles 2
+88	drape	threads	poles 3
+93	dress	run	odd 40 0/4
+157	dress	run	odd 40 1/4
+111	dress	run	odd 40 2/4
+109	dress	run	odd 40 3/8
+400	dress	run	odd 40 7/8
+188	dress	run	worn 1
+266	dress	run	worn 3
+170	dress	threads	worn 4
+2	edit	run	known
+5	edit	run	wild 1 400
 1	edit	run	words
 1	edit	threads	wild 9 40
-269	effect	run	looks
-15	effect	run	sheets
-7	effect	run	spoilt
+221	effect	run	looks
+13	effect	run	sheets
+6	effect	run	spoilt
 1	effect	run	torn
-55	effect	threads	sheets
-76	eye	run	eyes
-17	eye	run	odd 12
-35	eye	run	seats
-22	eye	run	sheet
-109	eye	run	still
-113	eye	run	through
-89	eye	run	told 0 5
-86	eye	run	told 10 13
-58	eye	run	told 13 15
-24	eye	run	told 15 17
-82	eye	run	told 5 10
-14	eye	run	turned
-14	eye	threads	race
-182	far	run	all ../tests/whole/far.star
-3	far	run	ball 4000
-54	far	run	fuzz ../tests/whole/far.star 60
+44	effect	threads	sheets
+87	eye	run	eyes
+19	eye	run	odd 12
+41	eye	run	seats
+26	eye	run	sheet
+125	eye	run	still
+130	eye	run	through
+107	eye	run	told 0 5
+99	eye	run	told 10 13
+63	eye	run	told 13 15
+30	eye	run	told 15 17
+93	eye	run	told 5 10
+16	eye	run	turned
+16	eye	threads	race
+175	far	run	all ../tests/whole/far.star
+2	far	run	ball 4000
+58	far	run	fuzz ../tests/whole/far.star 60
 1	far	run	sides 1
-92	far	threads	race ../tests/whole/far.star 3
-763	fig	run	all ../tests/c_fig/bones.star
-246	fig	run	all ../tests/c_fig/light.star
-263	fig	run	all ../tests/c_fig/listed.star
-402	fig	run	all ../tests/c_fig/opened.star
-331	fig	run	all ../tests/c_fig/rigged.star
-813	fig	run	all ../tests/c_fig/rows.star:0
-294	fig	run	all ../tests/c_fig/rows.star:1
-317	fig	run	all ../tests/c_fig/rows.star:2
-383	fig	run	all ../tests/c_fig/tight.star
-1336	fig	run	crowd ../tests/c_fig/crowd.star 300
-834	fig	run	drafts ../tests/c_fig/drafts.star 6
-495	fig	run	far ../tests/c_fig/light.star
-19	fig	run	files ../tests/c_fig/light.star 3000
-135	fig	run	fuzz ../tests/c_fig/light.star 300
-124	fig	run	fuzz ../tests/c_fig/opened.star 100
-236	fig	run	haunted ../tests/c_fig/haunted.star
-297	fig	run	held ../tests/c_fig/worn.star 300
-469	fig	run	kept ../tests/c_fig/kept.star 200
-51	fig	run	kept ../tests/c_fig/light.star 40
-7	fig	run	kept ../tests/c_fig/moved.star 60
-52	fig	run	kept ../tests/c_fig/opened.star 40
-371	fig	run	kept ../tests/c_fig/taken.star 20
+84	far	threads	race ../tests/whole/far.star 3
+531	fig	run	all ../tests/c_fig/bones.star
+164	fig	run	all ../tests/c_fig/light.star
+175	fig	run	all ../tests/c_fig/listed.star
+223	fig	run	all ../tests/c_fig/opened.star
+193	fig	run	all ../tests/c_fig/rigged.star
+613	fig	run	all ../tests/c_fig/rows.star:0
+234	fig	run	all ../tests/c_fig/rows.star:1
+251	fig	run	all ../tests/c_fig/rows.star:2
+212	fig	run	all ../tests/c_fig/tight.star
+850	fig	run	crowd ../tests/c_fig/crowd.star 300
+460	fig	run	drafts ../tests/c_fig/drafts.star 6
+265	fig	run	far ../tests/c_fig/light.star
+12	fig	run	files ../tests/c_fig/light.star 3000
+89	fig	run	fuzz ../tests/c_fig/light.star 300
+77	fig	run	fuzz ../tests/c_fig/opened.star 100
+131	fig	run	haunted ../tests/c_fig/haunted.star
+209	fig	run	held ../tests/c_fig/worn.star 300
+354	fig	run	kept ../tests/c_fig/kept.star 200
+37	fig	run	kept ../tests/c_fig/light.star 40
+6	fig	run	kept ../tests/c_fig/moved.star 60
+31	fig	run	kept ../tests/c_fig/opened.star 40
+240	fig	run	kept ../tests/c_fig/taken.star 20
 1	fig	run	mouth ../tests/c_fig/light.star
-390	fig	run	parts ../tests/c_fig/light.star 40
-305	fig	run	parts ../tests/c_fig/opened.star 20
-258	fig	run	parts ../tests/c_fig/swung.star:0 10
-236	fig	run	parts ../tests/c_fig/swung.star:1 10
-771	fig	run	parts ../tests/c_fig/swung.star:2 10 0
-468	fig	run	parts ../tests/c_fig/swung.star:2 10 1
-1056	fig	run	parts ../tests/c_fig/swung.star:2 10 2
-90	fig	threads	all ../tests/c_fig/light.star
-67	fig	threads	all ../tests/c_fig/listed.star
-42	fig	threads	race ../tests/c_fig/light.star 3
-34	fig	threads	race ../tests/c_fig/opened.star 2
-4	file	run	all
+242	fig	run	parts ../tests/c_fig/light.star 40
+203	fig	run	parts ../tests/c_fig/opened.star 20
+153	fig	run	parts ../tests/c_fig/swung.star:0 10
+141	fig	run	parts ../tests/c_fig/swung.star:1 10
+451	fig	run	parts ../tests/c_fig/swung.star:2 10 0
+271	fig	run	parts ../tests/c_fig/swung.star:2 10 1
+616	fig	run	parts ../tests/c_fig/swung.star:2 10 2
+93	fig	threads	all ../tests/c_fig/light.star
+59	fig	threads	all ../tests/c_fig/listed.star
+33	fig	threads	race ../tests/c_fig/light.star 3
+24	fig	threads	race ../tests/c_fig/opened.star 2
+3	file	run	all
 1	file	run	save
-51	file	run	spoil 30000
+37	file	run	spoil 30000
 1	file	threads	all
-13	fine	run	plain
+10	fine	run	plain
 1	fine	run	refused
 1	fine	run	seams
-172	fine	run	spoilt 400
+119	fine	run	spoilt 400
 1	fine	run	stitches
-5	fine	run	told
-3	fine	run	true
-32	fine	threads	race 4
-70	fish	run	all 1
-117	fish	run	odd 40
-2	fish	run	paint 1
-8	fish	run	shoal 6
-36	fish	threads	all 4
-58	flat	run	asked 1200
+4	fine	run	told
+2	fine	run	true
+24	fine	threads	race 4
+45	fish	run	all 1
+76	fish	run	odd 40
+1	fish	run	paint 1
+5	fish	run	shoal 6
+31	fish	threads	all 4
+72	flat	run	asked 1200
 1	flat	run	slices 60
-24	flat	run	spoilt 1200
-6	flat	threads	race 4
+30	flat	run	spoilt 1200
+7	flat	threads	race 4
 1	flat	threads	slices 12
-22	flex	run	arm
-233	flex	run	bodies 4
-1024	flex	run	bodies 8 4
-32	flex	run	carried
-11	flex	run	held
-677	flex	run	hoard 3 1
+14	flex	run	arm
+169	flex	run	bodies 4
+750	flex	run	bodies 8 4
+21	flex	run	carried
+7	flex	run	held
+539	flex	run	hoard 3 1
 1	flex	run	over
-561	flex	threads	shared
+422	flex	threads	shared
 1	fluid	run	air
 1	fluid	run	fire
-9	fluid	run	smoke
-13	fluid	run	spoilt
+8	fluid	run	smoke
+11	fluid	run	spoilt
 1	fluid	run	walls
-4	fluid	threads	air
-6	fluid	threads	fire
-28	fluid	threads	smoke
-3	fluid	threads	walls
-116	folk	run	bad 1
-777	folk	run	look 0
-535	folk	run	look 1
-553	folk	run	look 5
-536	folk	run	look 6
-1364	folk	run	made 3
-92	folk	run	spoilt 40
+3	fluid	threads	air
+4	fluid	threads	fire
+17	fluid	threads	smoke
+2	fluid	threads	walls
+83	folk	run	bad 1
+789	folk	run	look 0
+542	folk	run	look 1
+551	folk	run	look 5
+542	folk	run	look 6
+1403	folk	run	made 3
+52	folk	run	spoilt 40
 1	folk	run	steps 1
-245	folk	run	who 1
-272	folk	threads	look 6
-402	folk	threads	made 3
-131	forge	run	all ../tests/c_recipe/forged.txt
-76	forge	run	all ../tests/c_recipe/worn.txt
-48	forge	run	close
-100	forge	run	kinds
-104	forge	run	spoil ../tests/c_recipe/forged.txt 250
-91	forge	run	worn 6
-38	forge	threads	race ../tests/c_recipe/forged.txt 2
-28	fx	run	air 3
-7	fx	run	asked 6000
+185	folk	run	who 1
+284	folk	threads	look 6
+467	folk	threads	made 3
+157	forge	run	all ../tests/c_recipe/forged.txt
+84	forge	run	all ../tests/c_recipe/worn.txt
+53	forge	run	close
+118	forge	run	kinds
+128	forge	run	spoil ../tests/c_recipe/forged.txt 250
+94	forge	run	worn 6
+41	forge	threads	race ../tests/c_recipe/forged.txt 2
+36	fx	run	air 3
+12	fx	run	asked 6000
 1	fx	run	cover 40
 1	fx	run	far
-30	fx	run	game
-43	fx	run	keep
-8	fx	run	looks
-60	fx	run	made 3
-62	fx	run	spoilt 60
-26	fx	threads	air 1
-54	fx	threads	game
-18	fx	threads	made 1
-2	globe	run	kinds
+53	fx	run	game
+62	fx	run	keep
+16	fx	run	looks
+117	fx	run	made 3
+87	fx	run	spoilt 60
+30	fx	threads	air 1
+40	fx	threads	game
+17	fx	threads	made 1
+1	globe	run	kinds
 1	globe	run	man
 1	globe	run	marks
 1	globe	run	odd 400
 1	globe	run	wet
-96	glove	run	kinds 6
-155	glove	run	odd 6
-74	glove	threads	kinds 6
-1	godot	run	clear godot/clear.star 1
-88	godot	run	kit ../tests/whole/small.star 60
+105	glove	run	kinds 6
+175	glove	run	odd 6
+73	glove	threads	kinds 6
+2	godot	run	clear godot/clear.star 1
+56	godot	run	kit ../tests/whole/small.star 60
 1	godot	run	live godot/live.star 1
-195	godot	run	swims ../tests/whole/sea.star 1
-40	godot	run	told ../tests/whole/small.star 1
-16	goods	run	drawn
-406	goods	run	laid
-141	goods	run	sizes 13
-456	goods	run	spoilt 120
-39	goods	run	tops 150
+197	godot	run	swims ../tests/whole/sea.star 1
+32	godot	run	told ../tests/whole/small.star 1
+11	goods	run	drawn
+297	goods	run	laid
+133	goods	run	sizes 13
+363	goods	run	spoilt 120
+32	goods	run	tops 150
 1	goods	threads	race 4
 1	gpu	run	card
-284	gpu	run	fails 7
+343	gpu	run	fails 7
 1	gpu	run	shares 4
-8	gpu	run	spoilt 60
-8	gpu	run	words
+9	gpu	run	spoilt 60
+9	gpu	run	words
 2	gpu	threads	many 4
 2	gpu	threads	spoilt 6
-38	graft	run	all 1 1
-37	graft	run	all 3 2
-17	graft	run	bad 1 3
-36	graft	run	bad 2 4
-8	graft	run	far 1 1
+39	graft	run	all 1 1
+40	graft	run	all 3 2
+14	graft	run	bad 1 3
+30	graft	run	bad 2 4
+6	graft	run	far 1 1
 1	graft	run	shorn 1 1
 1	graft	run	worn 1 1
-28	graft	threads	all 4 1
-178	groom	run	apart 6 0
-233	groom	run	fleece 4 0
-440	groom	run	fleece 4 1
-215	groom	run	kinds 6 0
-160	groom	run	kinds 6 1
-144	groom	run	kinds 6 2
-153	groom	run	kinds 6 3
-173	groom	run	kinds 6 4
-156	groom	run	kinds 6 5
-650	groom	run	many 6 0
-244	groom	run	odd 6 0
-298	groom	run	odd 6 1
-380	groom	run	odd 6 2
-256	groom	run	odd 6 3
-480	groom	run	own 1 0
-360	groom	run	own 1 1
-216	groom	run	own 1 2
-679	groom	run	own 1 3
-600	groom	run	own 1 4
-184	groom	run	own 1 5
-320	groom	run	own 6 0
-221	groom	run	own 6 1
-136	groom	run	own 6 2
-441	groom	run	own 6 3
-339	groom	run	own 6 4
-111	groom	run	own 6 5
-127	groom	threads	fleece 4 0
-244	groom	threads	fleece 4 1
-391	groom	threads	kinds 6 0
+25	graft	threads	all 4 1
+120	groom	run	apart 6 0
+163	groom	run	fleece 4 0
+310	groom	run	fleece 4 1
+133	groom	run	kinds 6 0
+121	groom	run	kinds 6 1
+109	groom	run	kinds 6 2
+118	groom	run	kinds 6 3
+134	groom	run	kinds 6 4
+120	groom	run	kinds 6 5
+444	groom	run	many 6 0
+165	groom	run	odd 6 0
+200	groom	run	odd 6 1
+253	groom	run	odd 6 2
+167	groom	run	odd 6 3
+311	groom	run	own 1 0
+218	groom	run	own 1 1
+131	groom	run	own 1 2
+342	groom	run	own 1 3
+358	groom	run	own 1 4
+114	groom	run	own 1 5
+249	groom	run	own 6 0
+164	groom	run	own 6 1
+100	groom	run	own 6 2
+270	groom	run	own 6 3
+252	groom	run	own 6 4
+84	groom	run	own 6 5
+132	groom	threads	fleece 4 0
+256	groom	threads	fleece 4 1
+209	groom	threads	kinds 6 0
 1	hairs	run	beside
 3	hairs	run	move
-19	hairs	run	photo
+17	hairs	run	photo
 2	hairs	run	read
 3	hairs	threads	move
-12	hairs	threads	photo
-75	hide	run	all 1 1
-71	hide	run	all 3 2
-120	hide	run	bad 1 3
-168	hide	run	bad 2 4
+10	hairs	threads	photo
+64	hide	run	all 1 1
+59	hide	run	all 3 2
+97	hide	run	bad 1 3
+99	hide	run	bad 2 4
 1	hide	run	drum 1 1
-129	hide	threads	all 4 1
-118	hull	run	cameras
-45	hull	run	said
-399	hull	run	shapes
-404	hull	run	spoilt 60
-51	hull	threads	race 3
-179	human	run	collar 6
-244	human	run	fork 6
-64	human	run	goblin 6
-165	human	run	nape 6 0 3
-167	human	run	nape 6 3 6
-194	human	run	odd 6 0
-158	human	run	odd 6 1
-122	human	run	odd 6 2
+113	hide	threads	all 4 1
+86	hull	run	cameras
+31	hull	run	said
+296	hull	run	shapes
+313	hull	run	spoilt 60
+43	hull	threads	race 3
+285	human	run	collar 6
+415	human	run	fork 6
+110	human	run	goblin 6
+279	human	run	nape 6 0 3
+291	human	run	nape 6 3 6
+274	human	run	odd 6 0
+239	human	run	odd 6 1
+178	human	run	odd 6 2
 1	human	run	row
-159	human	run	speak 6 0
-158	human	run	speak 6 1
-83	human	run	speak 6 2
-22	human	run	stand 1
-108	human	run	tail 6
-205	human	run	throat 6
-17	human	run	toon 6
-21	human	run	troll 6
-3	human	run	words
-9	human	threads	stand 6
-24	human	threads	toon 6
-25	human	threads	troll 6
-24	insect	run	acts
-25	insect	run	all 1
-48	insect	run	bad 40
-112	insect	run	walks 3
-26	insect	threads	all 8
+256	human	run	speak 6 0
+233	human	run	speak 6 1
+122	human	run	speak 6 2
+35	human	run	stand 1
+159	human	run	tail 6
+345	human	run	throat 6
+24	human	run	toon 6
+34	human	run	troll 6
+4	human	run	words
+8	human	threads	stand 6
+25	human	threads	toon 6
+36	human	threads	troll 6
+17	insect	run	acts
+21	insect	run	all 1
+34	insect	run	bad 40
+94	insect	run	walks 3
+16	insect	threads	all 8
 1	judge	run	belt
-445	judge	run	bodies 10
+368	judge	run	bodies 10
 1	judge	run	boots
-283	judge	run	bought
-470	judge	run	film 20
-500	judge	run	film 40 20
-308	judge	run	kept 0
-337	judge	run	kept 1
-273	judge	run	kept 2
+256	judge	run	bought
+411	judge	run	film 20
+435	judge	run	film 40 20
+276	judge	run	kept 0
+295	judge	run	kept 1
+239	judge	run	kept 2
 1	judge	run	round
 2	judge	run	small
 1	judge	run	stands
 1	judge	run	wheel
-165	judge	threads	shared
+138	judge	threads	shared
 2	keys	run	all 1
-14	keys	run	bad 24
-6	keys	run	feet
+13	keys	run	bad 24
+5	keys	run	feet
 7	keys	run	numbers
 1	keys	run	poses
 1	keys	run	weight
 1	keys	threads	all 8
-107	kit	run	fits castle
-83	kit	run	fits castle 3 .5 3.2 3
-26	kit	run	fits station
-76	kit	run	fits townhouse
-132	kit	run	pieces
-43	kit	run	seen
-12	kit	run	spoilt 400
-16	kit	run	wrong castle
+126	kit	run	fits castle
+105	kit	run	fits castle 3 .5 3.2 3
+33	kit	run	fits station
+93	kit	run	fits townhouse
+165	kit	run	pieces
+59	kit	run	seen
+14	kit	run	spoilt 400
+20	kit	run	wrong castle
 4	kit	run	wrong station
-1	kit	run	wrong townhouse
-8	kit	threads	race 4
-239	level	run	all
-67	level	run	kept 1
+2	kit	run	wrong townhouse
+7	kit	threads	race 4
+370	level	run	all
+89	level	run	kept 1
 2	level	run	pins 60
 1	level	run	round
-89	level	run	spoilt 40
-22	level	threads	race 3
+121	level	run	spoilt 40
+26	level	threads	race 3
 1	live	run	odd 20000
 1	live	run	words
-28	look	run	body 1
-33	look	run	flat 1
-213	look	run	made 2
-352	look	run	odd 4
+29	look	run	body 1
+34	look	run	flat 1
+209	look	run	made 2
+350	look	run	odd 4
 1	look	run	said 1
-246	look	threads	race 3
-92	make	run	all ../tests/whole/broken.star
+221	look	threads	race 3
+94	make	run	all ../tests/whole/broken.star
 47	make	run	all ../tests/whole/broken_toon.star
-371	make	run	all ../tests/whole/clay.star
-327	make	run	all ../tests/whole/comb.star
-551	make	run	all ../tests/whole/form.star
-284	make	run	all ../tests/whole/insect.star
-724	make	run	all ../tests/whole/looked.star
-764	make	run	all ../tests/whole/parts.star
-195	make	run	all ../tests/whole/small.star
-639	make	run	all ../tests/whole/stages.star
-299	make	run	all ../tests/whole/swell.star
-11	make	run	fuzz ../tests/whole/small.star 120
-234	make	run	near 1
+360	make	run	all ../tests/whole/clay.star
+343	make	run	all ../tests/whole/comb.star
+536	make	run	all ../tests/whole/form.star
+288	make	run	all ../tests/whole/insect.star
+748	make	run	all ../tests/whole/looked.star
+754	make	run	all ../tests/whole/parts.star
+192	make	run	all ../tests/whole/small.star
+653	make	run	all ../tests/whole/stages.star
+307	make	run	all ../tests/whole/swell.star
+12	make	run	fuzz ../tests/whole/small.star 120
+235	make	run	near 1
 1	make	run	nowhere 1
-511	make	run	own 1
-76	make	run	refused 1
+515	make	run	own 1
+71	make	run	refused 1
 2	make	run	room 6
 1	make	run	sound 200
 33	make	threads	race ../tests/whole/small.star 3
 1	make	threads	room 6
-4	mats	run	all
-12	mats	run	fuzz 3000
+3	mats	run	all
+9	mats	run	fuzz 3000
 1	mats	run	seen
-14	mech	run	all 1
-32	mech	run	bad 14
-55	mech	run	shut 4
-14	mech	threads	all 8
-9	mesh	run	cut 4000
-6	mesh	run	fuzz 1500
-202	mesh	run	true
-110	mesh	threads	race 4
+17	mech	run	all 1
+39	mech	run	bad 14
+53	mech	run	shut 4
+15	mech	threads	all 8
+10	mesh	run	cut 4000
+5	mesh	run	fuzz 1500
+198	mesh	run	true
+91	mesh	threads	race 4
 1	mimic	run	ball
-53	mimic	run	broken 6
-35	mimic	run	head
-53	mimic	run	open
-19	mimic	run	refused
-21	mimic	run	stalk
-44	mimic	run	told
-113	mimic	threads	race 3
-6	model	run	files 400
+32	mimic	run	broken 6
+21	mimic	run	head
+31	mimic	run	open
+14	mimic	run	refused
+13	mimic	run	stalk
+30	mimic	run	told
+69	mimic	threads	race 3
+5	model	run	files 400
 1	model	run	npz 1
-19	model	run	odd
+16	model	run	odd
 7	model	run	room 240
-196	model	run	spoilt 400
-291	model	run	steps 150
-1016	model	run	steps 260 150
-11	model	threads	race 4
-27	model	threads	steps 42
-13	motion	run	all 1
-158	motion	run	bad 16
-199	motion	run	cloak
-420	motion	run	gaits
-47	motion	run	hill
-141	motion	run	seam
-8	motion	run	within
-9	motion	threads	all 8
-36	moves	run	bad 60
-45	moves	run	held 1
-34	moves	run	low 1
-33	moves	run	off 1
-74	moves	run	turns 1
-62	moves	run	ways 1
-30	moves	threads	ways 4
-167	onebody	run	hollow
-20	onebody	run	joints
-80	onebody	run	spoilt 40
-3	onebody	run	wrong
-22	onebody	threads	joints
-257	onlook	run	asks 0
-101	onlook	run	asks 1
-1014	onlook	run	asks 2
-623	onlook	run	asks 3
-605	onlook	run	asks 4
-14	onlook	run	greys
-34	onlook	run	photo
+173	model	run	spoilt 400
+255	model	run	steps 150
+848	model	run	steps 260 150
+10	model	threads	race 4
+26	model	threads	steps 42
+11	motion	run	all 1
+109	motion	run	bad 16
+212	motion	run	cloak
+346	motion	run	gaits
+42	motion	run	hill
+127	motion	run	seam
+10	motion	run	within
+8	motion	threads	all 8
+28	moves	run	bad 60
+35	moves	run	held 1
+27	moves	run	low 1
+26	moves	run	off 1
+55	moves	run	turns 1
+46	moves	run	ways 1
+34	moves	threads	ways 4
+213	onebody	run	hollow
+22	onebody	run	joints
+82	onebody	run	spoilt 40
+2	onebody	run	wrong
+18	onebody	threads	joints
+188	onlook	run	asks 0
+91	onlook	run	asks 1
+369	onlook	run	asks 2
+487	onlook	run	asks 3
+474	onlook	run	asks 4
+9	onlook	run	greys
+22	onlook	run	photo
 1	onlook	run	wrong
-59	onlook	threads	race
-100	open	run	broken 400
+40	onlook	threads	race
+76	open	run	broken 400
 1	open	run	pieces
 1	open	run	whole
-6	open	threads	race 4
+4	open	threads	race 4
 1	orn	run	made 4
-36	orn	run	spoilt 60
-35	orn	run	true
-5	orn	threads	race 4
+32	orn	run	spoilt 60
+29	orn	run	true
+4	orn	threads	race 4
 1	others	run	abroad
 1	others	run	beside
 1	others	run	colors
 1	others	run	fbx
 1	others	run	forms
-6	others	run	odd
+7	others	run	odd
 1	others	run	refused
 1	others	run	spoilt 1500
 1	others	threads	race 4
-104	over	run	bodies 12
+126	over	run	bodies 12
 2	over	run	crumbs 12000
 1	over	run	drawn
-4	over	run	fin
+5	over	run	fin
 1	over	run	hid
-23	over	run	into
-5	over	run	lips
-77	over	run	upright
-12	over	run	web
-109	over	threads	shared
-826	paint	run	all
-426	paint	run	corded 0 22
-472	paint	run	corded 22 35
-467	paint	run	corded 35 48
-321	paint	run	corded 48 60
-645	paint	run	fuzz 200
-575	paint	run	fuzz 400 200
-696	paint	run	pieces
-42	paint	run	swapped
-15	paint	threads	race 4
-186	photo	run	calls 40
-490	photo	run	cameras 3
+27	over	run	into
+6	over	run	lips
+91	over	run	upright
+15	over	run	web
+131	over	threads	shared
+600	paint	run	all
+320	paint	run	corded 0 22
+342	paint	run	corded 22 35
+338	paint	run	corded 35 48
+232	paint	run	corded 48 60
+459	paint	run	fuzz 200
+407	paint	run	fuzz 400 200
+516	paint	run	pieces
+31	paint	run	swapped
+10	paint	threads	race 4
+198	photo	run	calls 40
+483	photo	run	cameras 3
 1	photo	run	gap 1
-416	photo	run	inside 2
-560	photo	run	points 40
-853	photo	run	set 1
-758	photo	run	sides 1
-299	photo	run	sides 2 1
-16	photo	threads	calls 6
-81	photo	threads	cameras 1
-82	photo	threads	inside 1
-121	photo	threads	points 4
-363	photo	threads	sides 1
+378	photo	run	inside 2
+585	photo	run	points 40
+915	photo	run	set 1
+826	photo	run	sides 1
+327	photo	run	sides 2 1
+18	photo	threads	calls 6
+92	photo	threads	cameras 1
+92	photo	threads	inside 1
+139	photo	threads	points 4
+405	photo	threads	sides 1
 35	physics	run	asked 1
-62	physics	run	bad 48
-8	physics	run	heap 1 300
-50	physics	run	heap 4 1500
+73	physics	run	bad 48
+9	physics	run	heap 1 300
+48	physics	run	heap 4 1500
 1	physics	run	motors 1
-81	physics	run	piles 1
+90	physics	run	piles 1
 1	physics	run	rolls 1
 2	physics	run	worlds 1
-8	physics	threads	asked 8
+6	physics	threads	asked 8
 8	physics	threads	heap 8 400
-32	physics	threads	piles 8
+30	physics	threads	piles 8
 2	physics	threads	worlds 8
-211	place	run	all
-114	place	run	lid
-209	place	run	spoilt 60
-172	place	threads	race 3
-14	played	run	asked
-18	played	run	faults
+169	place	run	all
+94	place	run	lid
+171	place	run	spoilt 60
+129	place	threads	race 3
+18	played	run	asked
+23	played	run	faults
 1	played	run	joined
-8	played	run	large
-2	played	run	names
-102	played	run	odd 12
-25	played	run	strip
-10	played	run	written
-33	played	threads	odd 6
-44	probe	run	again
+10	played	run	large
+3	played	run	names
+124	played	run	odd 12
+29	played	run	strip
+15	played	run	written
+43	played	threads	odd 6
+45	probe	run	again
 4	probe	run	broken 1200
-302	probe	run	crowd 30000
-37	probe	run	first
-50	probe	run	meant
-105	probe	run	odd
+332	probe	run	crowd 30000
+39	probe	run	first
+42	probe	run	meant
+90	probe	run	odd
 1	probe	run	places 5000
-115	probe	run	planted
-24	probe	run	spoilt 60
-13	probe	run	swung
-89	probe	threads	race 4
-51	query	run	asked ../tests/whole/small.star 400
+125	probe	run	planted
+25	probe	run	spoilt 60
+15	probe	run	swung
+88	probe	threads	race 4
+28	query	run	asked ../tests/whole/small.star 400
 1	query	run	met 1
-36	query	threads	asked ../tests/whole/small.star 60
-28	ready	run	hulls
-39	ready	run	kept
-31	ready	run	planted
-207	ready	run	spoilt 400
-39	ready	threads	race 4
+21	query	threads	asked ../tests/whole/small.star 60
+26	ready	run	hulls
+34	ready	run	kept
+27	ready	run	planted
+183	ready	run	spoilt 400
+30	ready	threads	race 4
 2	recipe	run	made 1500
 5	recipe	run	spoil 6000
 1	recipe	threads	race 4
 6	reel	run	strips 40
 3	reel	threads	shared
-10	render	run	air 60
-69	render	run	blank 40
-33	render	run	cover 40
+11	render	run	air 60
+126	render	run	blank 40
+39	render	run	cover 40
 3	render	run	exr 3000
 1	render	run	fires 300
-70	render	run	hair 24
+94	render	run	hair 24
 1	render	run	hdr 6000
-30	render	run	looks
+34	render	run	looks
 1	render	run	rest 200
-38	render	run	scenes 60
-53	render	run	sky 20
-2	render	run	tidy 24
-26	render	run	tight 120
-21	render	run	true
+55	render	run	scenes 60
+54	render	run	sky 20
+3	render	run	tidy 24
+36	render	run	tight 120
+24	render	run	true
 2	render	threads	cover 6
-6	render	threads	hair 6
+10	render	threads	hair 6
 2	render	threads	race 3
 1	render	threads	rest 20
-3	render	threads	scenes 6
-8	render	threads	sky 10
+2	render	threads	scenes 6
+7	render	threads	sky 10
 2	render	threads	tidy 6
-693	retarget	run	fit 2
-335	retarget	run	hands 2
-314	retarget	run	names 2
-114	retarget	run	odd 160
-316	retarget	run	worn 2
-447	retarget	threads	fit 8
-194	retarget	threads	worn 4
-11	retopo	run	crumbs 1
-5	retopo	run	edges 1
-246	retopo	run	fuzz 40
-102	retopo	run	loops 1
-14	retopo	run	low 1
-52	retopo	run	quads 1
-12	retopo	run	scan 1
-218	retopo	run	shapes 1
-17	retopo	threads	race 3
-76	review	run	bodies 24
-80	review	run	calls 220
-5	review	run	cut 40
-15	review	run	matches 36
+601	retarget	run	fit 2
+317	retarget	run	hands 2
+251	retarget	run	names 2
+100	retarget	run	odd 160
+246	retarget	run	worn 2
+335	retarget	threads	fit 8
+158	retarget	threads	worn 4
+8	retopo	run	crumbs 1
+3	retopo	run	edges 1
+187	retopo	run	fuzz 40
+83	retopo	run	loops 1
+12	retopo	run	low 1
+41	retopo	run	quads 1
+9	retopo	run	scan 1
+164	retopo	run	shapes 1
+13	retopo	threads	race 3
+67	review	run	bodies 24
+82	review	run	calls 220
+4	review	run	cut 40
+14	review	run	matches 36
 4	review	run	plain 60
 1	review	run	rounds 40
-6	review	threads	bodies 4
-4	review	threads	calls 15
+7	review	threads	bodies 4
+5	review	threads	calls 15
 1	review	threads	cut 6
 3	review	threads	matches 4
 1	review	threads	plain 4
 4	rig	run	all 1
-54	rig	run	bad 60
+55	rig	run	bad 60
 2	rig	threads	all 8
-279	road	run	lays
+366	road	run	lays
 1	road	run	refused
-761	road	run	spoilt 250
-5	road	threads	race 3
-138	roam	run	all 1 0 2
-569	roam	run	all 1 2 4
-190	roam	run	bad 6
-622	roam	run	bad 8 6
-51	roam	run	ends
-390	roam	threads	all 8
-24	roam	threads	ends
-149	room	run	joined
-57	room	run	pieces
-123	room	run	spoilt 600
-35	room	run	stuffs
-76	room	threads	race 4
-105	rough	run	all 1 16 17
+964	road	run	spoilt 250
+6	road	threads	race 3
+73	roam	run	all 1 0 2
+306	roam	run	all 1 2 4
+115	roam	run	bad 6
+340	roam	run	bad 8 6
+26	roam	run	ends
+259	roam	threads	all 8
+16	roam	threads	ends
+133	room	run	joined
+49	room	run	pieces
+109	room	run	spoilt 600
+31	room	run	stuffs
+68	room	threads	race 4
+92	rough	run	all 1 16 17
 1	rough	run	all 1 25 26
-205	rough	run	all 2 0 1
+188	rough	run	all 2 0 1
 1	rough	run	all 2 18 24
-311	rough	run	blind 2 6
-442	rough	run	fit 2 0 8
-64	rough	run	ground 2 0 3
-132	rough	run	odd 1 3
+275	rough	run	blind 2 6
+405	rough	run	fit 2 0 8
+63	rough	run	ground 2 0 3
+95	rough	run	odd 1 3
 1	rough	run	one 1 26 stand
-134	rough	run	one 2 24 sit
-10	rough	run	say
+129	rough	run	one 2 24 sit
+9	rough	run	say
 2	rough	run	set 2 60
-198	rough	threads	all 4 0 1
-45	rough	threads	fit 4 0 2
-8	serpent	run	all 1
-66	serpent	run	bad 60
-8	serpent	run	ways 1
-7	serpent	threads	all 8
-793	service	run	adopts 1
-267	service	run	again 1
-995	service	run	alone 4
-884	service	run	both 2
-30	service	run	byhand 2
-683	service	run	calls 350
-7	service	run	clay 2
-8	service	run	covers 2
-637	service	run	daemon 300
-10	service	run	elsewhere 2
-9	service	run	ends 6
-14	service	run	eyes 1
-27	service	run	falls 22
-119	service	run	follows 2
-12	service	run	glass 1
-512	service	run	honest 2
-20	service	run	hunted 400
-5	service	run	idles 1
-167	service	run	kits 3
+161	rough	threads	all 4 0 1
+53	rough	threads	fit 4 0 2
+7	serpent	run	all 1
+46	serpent	run	bad 60
+6	serpent	run	ways 1
+4	serpent	threads	all 8
+625	service	run	adopts 1
+200	service	run	again 1
+774	service	run	alone 4
+713	service	run	both 2
+25	service	run	byhand 2
+489	service	run	calls 350
+5	service	run	clay 2
+6	service	run	covers 2
+519	service	run	daemon 300
+8	service	run	elsewhere 2
+6	service	run	ends 6
+12	service	run	eyes 1
+22	service	run	falls 22
+115	service	run	follows 2
+10	service	run	glass 1
+368	service	run	honest 2
+18	service	run	hunted 400
+4	service	run	idles 1
+138	service	run	kits 3
 1	service	run	lean 1
 1	service	run	left 1
-84	service	run	listed 3000
-117	service	run	marks 3
-201	service	run	meant 2
-569	service	run	mixed ../tests/mixed 0
-604	service	run	mixed ../tests/mixed 1
-194	service	run	mixed ../tests/mixed 2
-859	service	run	mixed ../tests/mixed 3
-756	service	run	more 350
-47	service	run	one 2
-55	service	run	onto 2
-316	service	run	outlives 1
-31	service	run	own 2
-34	service	run	own 5
-246	service	run	photo 1
-117	service	run	putin 1
-53	service	run	rests 1
+67	service	run	listed 3000
+86	service	run	marks 3
+126	service	run	meant 2
+457	service	run	mixed ../tests/mixed 0
+490	service	run	mixed ../tests/mixed 1
+154	service	run	mixed ../tests/mixed 2
+700	service	run	mixed ../tests/mixed 3
+600	service	run	more 350
+37	service	run	one 2
+44	service	run	onto 2
+83	service	run	outlives 1
+25	service	run	own 2
+28	service	run	own 5
+206	service	run	photo 1
+84	service	run	putin 1
+40	service	run	rests 1
 1	service	run	settled 2
-2	service	run	shared 300
-129	service	run	side 12
-133	service	run	small 2
-15	service	run	spoilt 1
-16	service	run	starts 16
-100	service	run	states 1
+1	service	run	shared 300
+107	service	run	side 12
+111	service	run	small 2
+12	service	run	spoilt 1
+11	service	run	starts 16
+86	service	run	states 1
 1	service	run	sweep 60
 2	service	run	tally 60
-115	service	run	tiles 4
-105	service	run	torn 2
+91	service	run	tiles 4
+95	service	run	torn 2
 1	service	run	trim 60
-3	service	run	turns 5
+2	service	run	turns 5
 1	service	run	twins 1
-4	service	run	typed 1
-177	service	threads	alone 4
-170	service	threads	daemon 25
-5	service	threads	falls 8
-30	service	threads	follows 2
-30	service	threads	marks 3
-80	service	threads	side 8
+3	service	run	typed 1
+165	service	threads	alone 4
+181	service	threads	daemon 25
+4	service	threads	falls 8
+29	service	threads	follows 2
+26	service	threads	marks 3
+67	service	threads	side 8
 1	service	threads	tally 60
-19	service	threads	tiles 4
+18	service	threads	tiles 4
 1	service	threads	turns 5
 1	sheet2d	run	lines 1
 1	sheet2d	run	pack 60
 1	sheet2d	run	pixels 40
-77	sheet2d	run	sets 12
+88	sheet2d	run	sets 12
 8	sheet2d	run	tiles 1
-2	sheet2d	run	words 6000
-31	sheet2d	threads	sets 9
-109	shoe	run	kinds 6
-116	shoe	run	odd 6
-65	shoe	threads	kinds 6
-116	sight	run	calls 160
-2	sight	run	cleans 1
-14	sight	run	outlines 2
-62	sight	run	truths 1
-7	sight	threads	calls 24
-5	sight	threads	outlines 4
-13	sight	threads	truths 1
-144	since	run	odd 160
-66	since	run	truths
-360	since	run	versions 30
-14	since	threads	odd 24
-51	since	threads	truths
-304	skin_of	run	planted 1
+3	sheet2d	run	words 6000
+33	sheet2d	threads	sets 9
+96	shoe	run	kinds 6
+112	shoe	run	odd 6
+59	shoe	threads	kinds 6
+64	sight	run	calls 160
+1	sight	run	cleans 1
+6	sight	run	outlines 2
+30	sight	run	truths 1
+5	sight	threads	calls 24
+3	sight	threads	outlines 4
+12	sight	threads	truths 1
+98	since	run	odd 160
+49	since	run	truths
+278	since	run	versions 30
+8	since	threads	odd 24
+31	since	threads	truths
+199	skin_of	run	planted 1
 1	skin_of	run	real
-100	skin_of	threads	planted 4
-46	small	run	broken 200
+92	skin_of	threads	planted 4
+36	small	run	broken 200
 1	small	run	cords
 1	small	run	faces
 1	small	run	known
-197	small	run	models 12
-463	small	run	models 24 12
+112	small	run	models 12
+265	small	run	models 24 12
 1	small	run	packed 60
-186	small	run	pictures 3
-3	small	run	rows 60
-2	small	run	spoilt 400
-41	small	run	walls
-12	small	threads	race 4
-464	solid	run	brushes 1
-6	solid	run	crowd 400
+102	small	run	pictures 3
+2	small	run	rows 60
+1	small	run	spoilt 400
+20	small	run	walls
+11	small	threads	race 4
+630	solid	run	brushes 1
+8	solid	run	crowd 400
 1	solid	run	dense 1
 1	solid	run	far 1
-8	solid	run	finer 1
+10	solid	run	finer 1
 1	solid	run	folded 1
-280	solid	run	fuzz 150
-277	solid	run	fuzz 300 150
-822	solid	run	fuzz 450 300
-3	solid	run	halved 1
+375	solid	run	fuzz 150
+378	solid	run	fuzz 300 150
+1161	solid	run	fuzz 450 300
+4	solid	run	halved 1
 1	solid	run	kinds 2
-605	solid	run	made 300
-4	solid	run	pinch 1
-17	solid	run	sharp 1
-3	solid	run	spare 1
-339	solid	run	strokes 60
-3	solid	run	worn 12
-47	solid	threads	race 4
+913	solid	run	made 300
+5	solid	run	pinch 1
+23	solid	run	sharp 1
+4	solid	run	spare 1
+456	solid	run	strokes 60
+4	solid	run	worn 12
+58	solid	threads	race 4
 3	solid	threads	spare 8
-46	solid	threads	strokes 24
-8	stages	run	kept 4
-94	stages	run	kinds 1
-96	stages	run	odd 40
+63	solid	threads	strokes 24
+6	stages	run	kept 4
+63	stages	run	kinds 1
+68	stages	run	odd 40
 1	stages	run	scene
-14	stages	threads	kept 6
-45	stages	threads	kinds 1
-139	star	run	deep
+10	stages	threads	kept 6
+35	stages	threads	kinds 1
+104	star	run	deep
 1	star	run	fill
 1	star	run	led
-4	star	run	spoil 4000
+3	star	run	spoil 4000
 1	star	threads	race 4
-264	stuff	run	all
-158	stuff	run	fields 40
+209	stuff	run	all
+122	stuff	run	fields 40
 1	stuff	run	moved
-31	stuff	run	spoilt 3000
-47	stuff	threads	race 4
+20	stuff	run	spoilt 3000
+39	stuff	threads	race 4
 12	sums	run	balls 60
-2	sums	run	cells
+1	sums	run	cells
 1	sums	run	melt
-2	sums	run	nearest 60
+1	sums	run	nearest 60
 5	sums	run	noise
 5	sums	run	odd
 5	sums	run	outline 60
 20	sums	run	ovals 80
 3	sums	run	relief 60
-55	sums	run	skin 12
-69	sums	run	strokes 60
+54	sums	run	skin 12
+64	sums	run	strokes 60
 1	sums	run	through 40
 1	sums	threads	balls 6
 1	sums	threads	nearest 6
@@ -1031,70 +1031,70 @@
 1	sums	threads	outline 6
 1	sums	threads	ovals 6
 1	sums	threads	relief 6
-5	sums	threads	skin 2
+6	sums	threads	skin 2
 4	sums	threads	strokes 6
 1	sums	threads	through 6
-3	talk	run	acts 300
+4	talk	run	acts 300
 1	talk	run	close
 2	talk	threads	shared
-12	tex	run	all
-24	tex	run	fuzz 6000
-6	tex	threads	race 4
+9	tex	run	all
+17	tex	run	fuzz 6000
+4	tex	threads	race 4
 1	told	run	all
 4	tree	run	numbers 60000
 21	tree	run	spoilt 60000
-504	trod	run	pressed
-164	trod	run	spoilt 60
+438	trod	run	pressed
+145	trod	run	spoilt 60
 11	trod	threads	race 3
-37	turns	run	known
-82	turns	run	odd 40
-2	turns	run	sheets
+43	turns	run	known
+102	turns	run	odd 40
+3	turns	run	sheets
 4	turns	threads	many
-37	vehicle	run	balloon drone
-71	vehicle	run	biplane fighter
-337	vehicle	run	car pickup truck
-190	vehicle	run	carriage cart minecart wagon
-76	vehicle	run	helicopter airship
-100	vehicle	run	jet transport
+52	vehicle	run	balloon drone
+92	vehicle	run	biplane fighter
+550	vehicle	run	car pickup truck
+264	vehicle	run	carriage cart minecart wagon
+102	vehicle	run	helicopter airship
+143	vehicle	run	jet transport
 1	vehicle	run	lie
-191	vehicle	run	locomotive coach
-26	vehicle	run	motorbike armoured rowboat
-2	vehicle	run	rails rails_new rails_mine
-60	vehicle	run	right biplane fighter jet transport
-350	vehicle	run	right car pickup truck motorbike armoured rowboat ship hovercraft spaceship
-43	vehicle	run	right helicopter airship balloon drone
-28	vehicle	run	right tank digger tractor bus bicycle carriage cart locomotive coach wagon train railcar minecart
-69	vehicle	run	rolls
-37	vehicle	run	ship hovercraft spaceship
-119	vehicle	run	shut airship
-77	vehicle	run	shut balloon
-167	vehicle	run	shut biplane drone
-421	vehicle	run	shut bus coach
-228	vehicle	run	shut car motorbike rowboat
-159	vehicle	run	shut digger bicycle minecart
-139	vehicle	run	shut fighter
-111	vehicle	run	shut helicopter
-177	vehicle	run	shut jet
-542	vehicle	run	shut locomotive wagon carriage
-458	vehicle	run	shut pickup armoured
-392	vehicle	run	shut ship spaceship
-295	vehicle	run	shut tank tractor cart
-291	vehicle	run	shut train railcar
-254	vehicle	run	shut transport
-291	vehicle	run	shut truck hovercraft
-437	vehicle	run	spoilt
-163	vehicle	run	tank digger
-151	vehicle	run	tractor bus bicycle
-180	vehicle	run	train railcar
+278	vehicle	run	locomotive coach
+40	vehicle	run	motorbike armoured rowboat
+3	vehicle	run	rails rails_new rails_mine
+77	vehicle	run	right biplane fighter jet transport
+590	vehicle	run	right car pickup truck motorbike armoured rowboat ship hovercraft spaceship
+59	vehicle	run	right helicopter airship balloon drone
+42	vehicle	run	right tank digger tractor bus bicycle carriage cart locomotive coach wagon train railcar minecart
+106	vehicle	run	rolls
+62	vehicle	run	ship hovercraft spaceship
+169	vehicle	run	shut airship
+106	vehicle	run	shut balloon
+249	vehicle	run	shut biplane drone
+616	vehicle	run	shut bus coach
+318	vehicle	run	shut car motorbike rowboat
+218	vehicle	run	shut digger bicycle minecart
+186	vehicle	run	shut fighter
+164	vehicle	run	shut helicopter
+259	vehicle	run	shut jet
+766	vehicle	run	shut locomotive wagon carriage
+696	vehicle	run	shut pickup armoured
+552	vehicle	run	shut ship spaceship
+438	vehicle	run	shut tank tractor cart
+399	vehicle	run	shut train railcar
+367	vehicle	run	shut transport
+444	vehicle	run	shut truck hovercraft
+709	vehicle	run	spoilt
+234	vehicle	run	tank digger
+201	vehicle	run	tractor bus bicycle
+241	vehicle	run	train railcar
 2	view	run	films 120
-81	view	run	lit 90
+86	view	run	lit 90
 9	view	run	paths 4000
 5	view	run	shapes 60
 1	view	threads	films 20
-5	view	threads	lit 6
+4	view	threads	lit 6
 2	view	threads	shapes 8
-178	world	run	kinds
-236	world	run	looks
-166	world	run	masons
-237	world	run	spoilt 500
-37	world	threads	race 4
+101	world	run	kinds
+161	world	run	looks
+112	world	run	masons
+148	world	run	spoilt 500
+26	world	threads	race 4
