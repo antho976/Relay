@@ -17,9 +17,15 @@ static size_t layer_of(const Grid *g) { return g->n[0] * g->n[1]; }
 
 float grid_cell_for(V3 lo, V3 hi, V3 pad, float cell) {
     const double MOST = 1.1e8;              // the most places a grid has
-    double size = 1.;
-    for (int k = 0; k < 3; k++) size *= (double)((hi.c[k] - lo.c[k] + 2.f * pad.c[k]) / cell) + 8.;
-    return size > MOST ? cell * (float)cbrt(size / MOST) * 1.01f : cell;
+    double size = MOST * 9.;
+    // A cell so much coarser makes a block so many fewer, but not a plate or a needle, whose thin way keeps its eight: one of 30,000 cells across
+    // had seven thousand million bytes. What is still four times too many after a round goes round again.
+    for (int round = 0; size > MOST * (round ? 4. : 1.) && round < 99; round++) {
+        size = 1.;
+        for (int k = 0; k < 3; k++) size *= (double)((hi.c[k] - lo.c[k] + 2.f * pad.c[k]) / cell) + 8.;
+        if (size > MOST * (round ? 4. : 1.)) cell = cell * (float)cbrt(size / MOST) * 1.01f;
+    }
+    return cell;
 }
 float grid_smoothstep(float a, float b, float x) {
     float t = withinf((x - a) / (b - a), 0.f, 1.f);

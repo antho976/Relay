@@ -819,7 +819,15 @@ static int halved(void) {
     }
     const float same = net_split_fits(&walls, 2.f), longer = net_split_fits(&walls, .1f);
     const double come = 2000. * 450. / (.4331 * (double)longer * (double)longer);
-    if (same != 2.f || !(longer > .1f) || !(come < 6.1e6 && come > 3e6)) bad = 1;
+    if (same != 2.f || !(longer > .1f) || !(come < 2.1e6 && come > 1e6)) bad = 1;
+    // A grid has so many places and no more, of a block, a plate and a needle: a plate had seventeen times as many, of a file of 4,655 bytes seven gigabytes.
+    static const V3 WIDE[] = {{{1.f, 1.f, 1.f}}, {{1.f, 1.f, 0.f}}, {{1.f, 0.f, 0.f}}, {{1.f, 1e-4f, 1.f}}, {{1.f, 1e-3f, 1e-5f}}};
+    for (size_t i = 0; i < sizeof WIDE / sizeof *WIDE; i++) for (float cell = .1f; cell > 1e-9f; cell *= .3f) {
+        const float is = grid_cell_for(v3(0.f, 0.f, 0.f), WIDE[i], v3(0.f, 0.f, 0.f), cell);
+        double places = 1., first = 1.;
+        for (int k = 0; k < 3; k++) { places *= (double)(WIDE[i].c[k] / is) + 8.; first *= (double)(WIDE[i].c[k] / cell) + 8.; }
+        if (!(places < 4.5e8) || is < cell || (first <= 1.1e8 && is != cell)) { printf("a grid of %.3g places for a cell of %g\n", places, (double)cell); bad = 1; }
+    }
     printf("halved: asked for .1 it is %.3f, some %.0f faces, %s\n", (double)longer, come, bad ? "WRONG" : "ok");
     mem_close(&m);
     return bad;
