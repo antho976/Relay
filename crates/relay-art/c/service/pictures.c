@@ -87,11 +87,12 @@ Tree *duty_do_look(Duty *a) {
     service_done(a->s, id);
     return v;
 }
-Tree *duty_sheets(Duty *a, const char *rel) {
+Tree *duty_sheets(Duty *a, const char *rel, bool clean) {
     const OnlookWith with = {.root = a->root, .shelf = &a->tool->tiles, .threads = a->tool->threads, .stop = duty_ask(a)->tool.stop};
     Tree *q = jot_object(a->m);
     jot_set(a->m, q, "path", jot_words(a->m, jot_t(rel)));
     jot_set(a->m, q, "sheets", jot_words(a->m, jot_t("new")));
+    jot_set(a->m, q, "clean", jot_bool(a->m, clean));
     // A file that cannot be drawn has been told of by the check itself.
     Doc *d = onlook_call(a->m, a->s->looks, &with, duty_json(a->m, q));
     return stuff_doc_get(d, "error") ? NULL : duty_answer(a, d);

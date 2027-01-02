@@ -96,7 +96,7 @@ bool duty_tiles(Duty *a, const RRecipe *r, const Words *only, TileOnes *out);   
 LIST(CheckSaid, CheckSaids);
 CheckSaids duty_checked(Duty *a, const Made *of, const CheckConfig *cfg);       // what check_asset says of each of its `ones`; side by side
 bool duty_figure_file(const char *path);
-Tree *duty_sheets(Duty *a, const char *rel);                               // pictures.c: where `look` has drawn the whole and the nearest of a new file, or NULL
+Tree *duty_sheets(Duty *a, const char *rel, bool clean);                   // pictures.c: where `look` has drawn the whole and the nearest of a new file, or NULL; `clean`: no error was found in it
 Tree *duty_probed(Duty *a, const char *rel);                              // probed.c: `check` of a model's file
 /// Of a model's file, or of the bytes of one, each place of each finding that has one, for a picture; those named in `more` alone where it names any. `checks`: the
 /// findings are these, of a recipe's model, and the file says only where they are and which faces. What has no place is named in `rest`.

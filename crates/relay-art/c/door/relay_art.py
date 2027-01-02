@@ -578,6 +578,9 @@ def _sheets(told, stem=None):
         print("relay_art:", x, file=sys.stderr, flush=True)
         if "no paint yet" in x:
             _form_said()
+    if "stranger" in told:          # the program says it once
+        told["stranger"] = told["stranger"].replace("look with words=", "m.look(words=").replace('used" makes', 'used") makes')
+        print("relay_art:", told["stranger"], file=sys.stderr, flush=True)
 
 
 def _form_said():
@@ -3344,7 +3347,8 @@ class Mesh:
     def look(self, view=None, mats=None, name=None, **options):
         """A quick look at all of it, (h, w, 3) uint8, lit and as clay: view "front" "3/4" "below" [turn, tilt] or a list; near= show= light= size= photo= as `look` takes them. What is
         wrong with it is said, and in told["wrong"]. name="SM_Bell": one that is known again, so its cameras stay, and before=True lays the last look beside.
-        sheets=[4, .5]: two pictures instead, all of it as a stranger sees it from 4 m, bare and black, over how it was before (with a name), and the eight places to judge at .5 m."""
+        sheets=[4, .5]: two pictures instead, all of it as a stranger sees it from 4 m, bare and black, over how it was before (with a name), and the eight places to judge at .5 m.
+        words="what it is, how it is used": a folder for a fresh agent, who sees what its maker no longer does: its pictures and the question; where it is comes back."""
         if name is None and (options.get("before") or np.shape(options.get("near")) == (2,) and not isinstance(options["near"][0], str)):
             raise Wrong("before= and near=[px, py] are of the last look, and a mesh with no name has none", 'the same name each time: look(name="SM_Bell", before=True)')
         if name is not None and (not name or os.path.basename(name) != name):
@@ -3365,6 +3369,13 @@ class Mesh:
                 a = ask("look", path=rel, **({} if view is None else {"from_": view}), **options)
             except Wrong as e:
                 raise Wrong(e.why, "that is an option of m.view(), the picture alone: overlay= clip= time= across= size=" if "no option" in e.why or e.why.startswith("size is") else e.fix) from None
+            if "folder" in a:
+                if name is None:
+                    was, a["folder"] = a["folder"], ".relay-art/look/SM_Mesh-stranger"
+                    shutil.rmtree(_real(a["folder"]), ignore_errors=True)
+                    os.replace(_real(was), _real(a["folder"]))
+                print(f"relay_art: {a['folder']}: {a['next']}", file=sys.stderr, flush=True)
+                return a["folder"]
             self.told = _Seen(_shown({**a, "wrong": [_turn_words(x.replace(stem, "SM_Mesh") if name is None else x) for x in (*own, *a.get("wrong", ()))]}))
             _sheets(self.told, stem if name is None else None)
             if "path" not in a:             # sheets=: those two alone

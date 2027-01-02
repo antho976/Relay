@@ -205,6 +205,12 @@ static Tree *build(Duty *a, const char *rel) {
 }
 Tree *duty_do_build(Duty *a) { const char *rel = duty_said(a, a->req, "recipe"); return rel ? build(a, rel) : WRONG(a, "build needs recipe"); }
 
+/// Nothing in what was found of a file is an error.
+static bool sound(const Tree *v) {
+    const Tree *l = jot_get(v, "findings");
+    for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) { const Tree *x = jot_at(l, i); if (x->kind == JSON_TEXT && x->text.n > 6 && !memcmp(x->text.p, "ERROR ", 6)) return false; }
+    return true;
+}
 Tree *duty_do_check(Duty *a) {
     const char *rel = duty_said(a, a->req, "path");
     if (!rel) rel = duty_said(a, a->req, "recipe");
@@ -213,7 +219,7 @@ Tree *duty_do_check(Duty *a) {
         Tree *v = duty_probed(a, rel), *more;
         const size_t n = strlen(rel);
         // What no check can judge is laid before whoever asked for one, once for each new file.
-        if (v && n > 4 && !strcasecmp(rel + n - 4, ".glb") && jot_get(a->req, "sheets")->kind != JSON_FALSE && (more = duty_sheets(a, rel))) for (size_t i = 0; i < more->n; i++) jot_set_text(a->m, v, more->p[i].key, more->p[i].is);
+        if (v && n > 4 && !strcasecmp(rel + n - 4, ".glb") && jot_get(a->req, "sheets")->kind != JSON_FALSE && (more = duty_sheets(a, rel, sound(v)))) for (size_t i = 0; i < more->n; i++) jot_set_text(a->m, v, more->p[i].key, more->p[i].is);
         return v;
     }
     static const char *const FILES[] = {"beside", "size", "more", "high", "px"};

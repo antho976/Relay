@@ -387,6 +387,112 @@ static bool sheets(Onlook *o, const OnlookModel *a, const char *rel, Past *past,
     onlook_lap(o, "sheets written");
     return true;
 }
+// ---- one who has not made it
+/// Who in this folder was told of a fresh eye, or had one, by how large the thing is: a mended model and its file under another name are the same one. Gone after a day.
+typedef struct { double size[3], told, had; uint64_t times; const char *file; } Eyed;
+LIST(Eyed, Eyeds);
+static const char EYED[] = ".relay-art/look/stranger.json";
+enum { DAY = 86400, AGAIN = 1500, TIMES = 2 };
+static Eyed *eyed(Onlook *o, const OnlookModel *a, Eyeds *all) {
+    Mem *m = o->m;
+    Json j;
+    bool is;
+    const char *why;
+    const double now = (double)time(NULL);
+    Eyed *own = NULL, x = {.file = ""};
+    if (folder_json(m, o->with->root, EYED, true, &j, &is, &why) && is) for (size_t i = 0; i < j.n && i < KEPT; i++) {
+        const Json *q = json_at(&j, i), *f = json_get(q, "file");
+        Eyed e = {.file = f->kind == JSON_TEXT ? SAY("%.*s", (int)f->n, f->text) : ""};
+        bool ok = json_f64(json_get(q, "told"), &e.told) && json_f64(json_get(q, "had"), &e.had) && json_u64(json_get(q, "times"), &e.times);
+        for (size_t k = 0; k < 3 && ok; k++) ok = json_f64(json_at(json_get(q, "size"), k), &e.size[k]);
+        if (ok && now - most(e.told, e.had) < (double)DAY) PUSH(m, *all, e);
+    }
+    for (int k = 0; k < 3; k++) x.size[k] = (double)(a->hi.c[k] - a->lo.c[k]);
+    for (size_t i = 0; i < all->n && !own; i++) {
+        bool near = true;
+        for (int k = 0; k < 3; k++) near &= fabs(all->p[i].size[k] - x.size[k]) <= .1 * most(all->p[i].size[k], x.size[k]) + 1e-4;
+        if (near) own = &all->p[i];
+    }
+    if (!own) { PUSH(m, *all, x); own = &all->p[all->n - 1]; }
+    return own;
+}
+static bool eyed_put(Onlook *o, const Eyeds *all) {
+    Mem *m = o->m;
+    Doc *l = stuff_doc_list(m);
+    for (size_t i = all->n > KEPT ? all->n - KEPT : 0; i < all->n; i++) {
+        const Eyed *e = &all->p[i];
+        Doc *q = stuff_doc_object(m), *s = stuff_doc_list(m);
+        for (int k = 0; k < 3; k++) stuff_doc_add(m, s, stuff_doc_real(m, e->size[k]));
+        stuff_doc_set(m, q, "size", s);
+        stuff_doc_set(m, q, "told", stuff_doc_real(m, e->told));
+        stuff_doc_set(m, q, "had", stuff_doc_real(m, e->had));
+        stuff_doc_set(m, q, "times", stuff_doc_whole(m, e->times));
+        stuff_doc_set(m, q, "file", stuff_doc_text(m, e->file));
+        stuff_doc_add(m, l, q);
+    }
+    const Bytes b = folder_text(m, l);
+    return folder_write(m, o->with->root, EYED, b.p, b.n, &o->why);
+}
+/// Most of what is seen of it has a picture or colours of its own.
+static bool painted(const OnlookModel *a) {
+    const Mesh *s = a->body.mesh;
+    const Layer *l = mesh_layer(s, "mat");
+    double all = 0., has = 0.;
+    if (mesh_layer(s, "color")) return true;
+    for (size_t t = 0; t < s->corners.n / 3; t++) {
+        const Tri3 q = review_tri(s, t);
+        const double big = (double)len(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])));
+        const uint32_t k = l && l->data.kind == OF_U32 ? AT(l->data.u32, t) : 0;
+        all += big;
+        if (k < a->lit.n && a->lit.p[k].color_map.of) has += big;
+    }
+    return has > .6 * all;
+}
+/// Once for a painted model whose check found no error, and once more when a later one comes by; never to who had it done.
+static const char *stranger_said(Onlook *o, const OnlookModel *a) {
+    Mem *m = o->m;
+    Eyeds all = {0};
+    if (a->body.mesh->corners.n < LEAST || !painted(a)) return NULL;
+    Eyed *e = eyed(o, a, &all);
+    const double now = (double)time(NULL);
+    if (e->had > 0. || e->times >= TIMES || (e->times && now - e->told < (double)AGAIN) || !strcmp(e->file, key_said(m, a))) return NULL;
+    e->told = now;
+    e->times++;
+    e->file = key_said(m, a);
+    // What cannot be kept is not said, or it would be said every time.
+    return eyed_put(o, &all) ? "who has not made it sees what you no longer see: look with words=\"what it is, how it is used\" makes a folder of pictures with the question for a fresh agent" : NULL;
+}
+/// The folder somebody gets who has not made it: its pictures, and what they are asked.
+static Doc *handed(Onlook *o, OnlookModel *a, const char *rel, const Json *words) {
+    static const char *const NAMES[HANDS] = {"sides.png", "turned.png", "near-1.png", "near-2.png"}, NO[] = "words is what it is and how it is used, as its maker was asked for it: words=\"a saddle for weeks in the desert: the pack is tied behind, the rider's knee lies in front\"";
+    enum { MOST = 2000 };
+    Mem *m = o->m;
+    const char *root = o->with->root;
+    if (words->kind != JSON_TEXT || words->n < 8 || words->n > MOST || !memchr(words->text, ' ', words->n)) return folder_fail(m, NO);
+    const Past past = past_of(m, root, rel);
+    const OnlookReach r = onlook_reach(a, past.reach);
+    OnlookHand is;
+    if (!onlook_hand(o, a, r, &is)) return folder_fail(m, o->why);
+    const char *in = home(m, rel, "-stranger");
+    for (size_t k = 0; k < HANDS; k++) {
+        const Bytes b = see_png(m, &is.of[k]);
+        if (!folder_write(m, root, SAY("%s/%s", in, SPOT(NAMES, k)), b.p, b.n, &o->why)) return folder_fail(m, o->why);
+    }
+    const char *ask = SAY("This is a model for a game: %.*s\n\n"
+        "Look at the four pictures beside this text, and at nothing else: sides.png and turned.png (all of it; the letters are places), near-1.png and near-2.png (those places A to H, each %.2g m wide).\n"
+        "Name its five worst faults, the worst first. Of each: in which picture and where you see it, what is wrong, and how it would be if it were real.\n"
+        "Ask of every part: would it work, and for whom? What holds it? Does it hang, bend, press and wear as it would? What is in the way of its use? Is its stuff at once what it is? "
+        "Is it as long, thick and large as it has to be?\n"
+        "No praise, no marks, no guess at how it was made. Say only what you see; where you are not sure, say so.\n", (int)words->n, words->text, (double)(.37f * r.near));
+    if (!folder_write(m, root, SAY("%s/ask.txt", in), ask, strlen(ask), &o->why)) return folder_fail(m, o->why);
+    Eyeds all = {0};
+    eyed(o, a, &all)->had = (double)time(NULL);
+    if (!eyed_put(o, &all)) return folder_fail(m, o->why);
+    Doc *v = stuff_doc_object(m);
+    stuff_doc_set(m, v, "folder", stuff_doc_text(m, in));
+    stuff_doc_set(m, v, "next", stuff_doc_text(m, "a fresh agent gets this folder and no word of yours: \"do what ask.txt says\". Then look at each fault it names, and mend the worst"));
+    return v;
+}
 static Doc *look(Onlook *o, const Json *req) {
     static const float WAYS[3][2] = {{38.f, 16.f}, {-90.f, 6.f}, {-142.f, 16.f}};
     static const char *const NAMES[3] = {"3/4", "right", "3/4 back right"};
@@ -417,10 +523,14 @@ static Doc *look(Onlook *o, const Json *req) {
     const Json *both = json_get(req, "sheets");
     OnlookReach reach = {0};
     if (both->kind != JSON_NULL && both->kind != JSON_TRUE && both->kind != JSON_FALSE && !json_is(both, "new") && !reach_read(both, &reach)) return folder_fail(m, "sheets is true, or from how many metres it is first seen and how near one comes: [4, .5]");
+    if (json_get(req, "words")->kind != JSON_NULL) return handed(o, a, rel, json_get(req, "words"));
     // `new`, as `check` asks: nothing of a file they were made of already, or of a trial of some few triangles.
     if (both->kind == JSON_TRUE || json_is(both, "new") || reach.seen > 0.f) {
         Past past = past_of(m, root, rel);
         Doc *v = stuff_doc_object(m);
+        // A check that found no error asks as `clean`.
+        const char *other = json_is(both, "new") && clean ? stranger_said(o, a) : NULL;
+        if (other) stuff_doc_set(m, v, "stranger", stuff_doc_text(m, other));
         if (json_is(both, "new") && (a->body.mesh->corners.n < LEAST || !strcmp(past.sheets, key_said(m, a)))) return v;
         if (reach.seen > 0.f) past.reach = reach;
         if (!sheets(o, a, rel, &past, v) || !past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why);

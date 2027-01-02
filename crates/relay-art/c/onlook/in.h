@@ -123,6 +123,10 @@ SeePaper onlook_stranger(Onlook *o, const OnlookModel *a, const OnlookModel *b, 
 /// The places a player's eye is nearest to, each a picture with its letter; `said`: a line for each.
 SeePaper onlook_closest(Onlook *o, const OnlookModel *a, OnlookReach r, Doc *said);
 bool onlook_bare(const OnlookModel *a);          // it has no pictures yet
+/// For somebody who has not made it, in colour: all of it from four sides and from between them, each near place's letter once where it lies; then four of those places a sheet.
+enum { HAND_NEAR = 2, HANDS = 4 };
+typedef struct { SeePaper of[HANDS]; } OnlookHand;
+bool onlook_hand(Onlook *o, OnlookModel *a, OnlookReach r, OnlookHand *out);
 
 // ---- glow.c
 /// Of what glows so strongly that it is shown in another colour than it was given: which, what as, and how strong it may be. "" where all keeps its own.

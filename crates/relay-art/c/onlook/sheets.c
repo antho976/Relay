@@ -152,3 +152,92 @@ SeePaper onlook_closest(Onlook *o, const OnlookModel *a, OnlookReach r, Doc *sai
     onlook_lap(o, "near sheet");
     return p;
 }
+
+// ---- for one who has not made it
+typedef struct { size_t on; float at[2]; char letter; } Mark;          // on which picture, its pixel there
+LIST(Mark, Marks);
+/// Four pictures, as large as they can be on one sheet: beside each other, or two over two.
+static SeePaper four(Onlook *o, const SeePhoto is[4], const char *const heads[4], const char *const named[4], const Marks *marks) {
+    Mem *m = o->m;
+    const bool row = is[0].w + is[1].w + is[2].w + is[3].w + 3 * GAP <= WIDE + 8;
+    size_t x[4] = {0}, y[4] = {0}, wide_ = 0, high = 0;
+    for (size_t k = 0; k < 4; k++) {
+        const size_t left = row ? k : k % 2;
+        for (size_t i = k - left; i < k; i++) SPOT(x, k) += is[i].w + GAP;
+        if (!row && k > 1) SPOT(y, k) = (is[0].h > is[1].h ? is[0].h : is[1].h) + SIGHT_HEAD + GAP;
+        const size_t right = SPOT(x, k) + is[k].w, under = SPOT(y, k) + is[k].h + SIGHT_HEAD;
+        if (right > wide_) wide_ = right;
+        if (under > high) high = under;
+    }
+    SeePaper p = see_paper(m, wide_, high);
+    for (size_t k = 0; k < 4; k++) if (is[k].w) {
+        see_put(&p, &is[k], SPOT(x, k), SPOT(y, k) + SIGHT_HEAD);
+        if (heads) see_say(&p, heads[k], (int64_t)SPOT(x, k) + 1, (int64_t)SPOT(y, k) + 1, 1, INK);
+        if (named && *named[k]) see_say(&p, named[k], (int64_t)SPOT(x, k) + 6, (int64_t)(SPOT(y, k) + SIGHT_HEAD) + 6, 5, INK);
+    }
+    for (size_t i = 0; i < marks->n; i++) {
+        const Mark *q = &marks->p[i];
+        const char t[2] = {q->letter, 0};
+        const size_t u = SPOT(x, q->on) + place((double)q->at[0]), v = SPOT(y, q->on) + SIGHT_HEAD + place((double)q->at[1]);
+        see_fill(&p, u > 7 ? u - 7 : 0, v > 8 ? v - 8 : 0, 14, 16, (Rgba){{20, 20, 22, 255}});
+        see_say(&p, t, (int64_t)u - 4, (int64_t)v - 6, 2, INK);
+    }
+    return p;
+}
+/// How large the eyes' pictures may be to fill a sheet.
+static void fill(OnlookEye e[4]) {
+    float w[4], h[4], sum = 0.f, tall = 0.f;
+    for (size_t k = 0; k < 4; k++) { w[k] = e[k].part[2] - e[k].part[0]; h[k] = e[k].part[3] - e[k].part[1]; sum += w[k]; tall = mostf(tall, h[k]); }
+    const float all = (float)WIDE, row = leastf((all - 3.f * (float)GAP) / sum, all / tall);
+    const float two = leastf((all - (float)GAP) / mostf(w[0] + w[1], w[2] + w[3]), (all - (float)(GAP + 2 * SIGHT_HEAD)) / (mostf(h[0], h[1]) + mostf(h[2], h[3])));
+    const uint32_t side = (uint32_t)withinf(mostf(row, two), 64.f, 2000.f);
+    for (size_t k = 0; k < 4; k++) e[k].size[0] = e[k].size[1] = side;
+}
+bool onlook_hand(Onlook *o, OnlookModel *a, OnlookReach r, OnlookHand *out) {
+    static const float WAYS[8][2] = {{0.f, 6.f}, {90.f, 6.f}, {180.f, 6.f}, {-90.f, 6.f}, {40.f, 18.f}, {-140.f, 18.f}, {140.f, 40.f}, {-40.f, 40.f}};
+    static const char *const NAMES[8] = {"front", "left", "back", "right", "front left", "back right", "back left, from above", "front right, from above"};
+    enum { NEAR = (WIDE - GAP) / 2 };
+    Mem *m = o->m;
+    const float wide = .37f * r.near;
+    const OnlookPatches l = onlook_patches(o, a, stands(a, r.seen, 0.f), wide, NEAR);
+    OnlookDrawn how;
+    Flags marked = {0};
+    SIZED(m, marked, l.n);
+    for (size_t s = 0; s < 2; s++) {
+        OnlookEye e[4];
+        SeePhoto is[4];
+        Marks marks = {0};
+        for (size_t k = 0; k < 4; k++) e[k] = onlook_whole(o, a, SPOT(WAYS, 4 * s + k), SPOT(NAMES, 4 * s + k), SIDE).eye;
+        fill(e);
+        for (size_t k = 0; k < 4; k++) {
+            size_t px[2];
+            for (int d = 0; d < 2; d++) px[d] = place((double)withinf((float)e[k].size[d] * (e[k].part[d + 2] - e[k].part[d]), 16.f, 2048.f));
+            if (!onlook_draw(o, a, &e[k], px, (OnlookHow){.show = ONLOOK_LIT, .light = ONLOOK_NEUTRAL, .clean = true}, &is[k], &how)) return false;
+            const SeeCam cam = onlook_cam(&e[k]);
+            for (size_t i = 0; i < l.n; i++) {
+                const V3 p = l.p[i].at;
+                if (AT(marked, i) || see_far(&cam, p) < .01f) continue;
+                const V2 q = see_at(&cam, p), c = {{(q.c[0] - e[k].part[0]) / (e[k].part[2] - e[k].part[0]), (q.c[1] - e[k].part[1]) / (e[k].part[3] - e[k].part[1])}};
+                V3 hit;
+                uint32_t tri;
+                if (!(c.c[0] > .02f && c.c[0] < .96f && c.c[1] > .02f && c.c[1] < .96f) || !onlook_hit(a, &e[k], c.c[0], c.c[1], &hit, &tri) || len(sub(hit, p)) > .2f * wide) continue;
+                marked.p[i] = true;
+                PUSH(m, marks, ((Mark){k, {c.c[0] * (float)px[0], c.c[1] * (float)px[1]}, (char)('A' + i)}));
+            }
+        }
+        SPOT(out->of, s) = four(o, is, NAMES + 4 * s, NULL, &marks);
+    }
+    for (size_t s = 0; s < 2; s++) {
+        SeePhoto is[4] = {0};
+        const char *named[4] = {"", "", "", ""};
+        for (size_t k = 0; k < 4 && 4 * s + k < l.n; k++) {
+            const OnlookPatch *q = &AT(l, 4 * s + k);
+            const size_t px[2] = {NEAR, NEAR};
+            named[k] = SAY("%c", (char)('A' + 4 * s + k));
+            if (!onlook_draw(o, a, &q->eye, px, (OnlookHow){.show = ONLOOK_LIT, .light = ONLOOK_NEUTRAL, .clean = true, .near = true}, &is[k], &how)) return false;
+        }
+        SPOT(out->of, HAND_NEAR + s) = four(o, is, NULL, named, &(Marks){0});
+    }
+    onlook_lap(o, "for a stranger");
+    return true;
+}
