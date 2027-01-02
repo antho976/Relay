@@ -8,6 +8,7 @@
 // Of the 114 sound models of Khronos and Poly Haven and the 32 of round 7, the most that any has: HANDOVER-lookfirst.md.
 static const double AGAINST = .02, NOTHING = .02, STUFF = .05;
 static const float BACKS[PROBE_BACKS] = {[PROBE_HOLE] = .05f, [PROBE_SHEET] = .05f, [PROBE_INSIDE] = .02f, [PROBE_TURNED] = .02f, [PROBE_THROUGH] = .05f};
+static const float WIDE = .15f;             // of its length: a hole so far round
 static const float HUGE_ = 2000.f, TINY = .001f;
 
 static const char *share_(Mem *m, double x) { x *= 100.; return x >= 10. ? F("%.0f %%", x) : F("%.2g %%", x); }
@@ -101,6 +102,12 @@ static void backs(Mem *m, const ProbeFile *f, const ProbeForm *s, const ProbeFin
         const ProbeSpots at = heaped(m, &shut->at, s->big);
         const bool one = shut->at.n == 1;
         told(m, out, CHECK[PROBE_INSIDE], F("%s closed piece%s of %s%s inside out: a game shows the far side and not the near one. %s", one ? "a" : F("%zu", shut->at.n), one ? "" : "s", at.n ? called(f, at.p[0].part) : "it", one ? " is" : F("%s are", others_(m, &shut->at, at.n ? at.p[0].at : v3(0.f, 0.f, 0.f))), MEND[PROBE_INSIDE]), &at, (double)s->turned);
+    }
+    // A wide one is a fault however little of it one sees from where one goes round: of a figure whose neck was open 59 cm round under its collar that was .04 %.
+    const ProbeSpots wide_ = {.p = (ProbeSpot *)&s->gapes, .n = 1, .cap = 1};
+    if (best < 0 && s->gapes.much > WIDE * s->big) {
+        const char *name = called(f, s->gapes.part);
+        told(m, out, CHECK[PROBE_HOLE], F("%s is open there, %s round, and one looks into it: a game draws no face from behind. Close it, or make %s doubleSided if one is meant to see in", name, probe_mm(m, (double)s->gapes.much), name), &wide_, (double)s->back[PROBE_HOLE]);
     }
     if (best < 0) return;
     // The place where most of them are seen, and whose they are.

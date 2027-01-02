@@ -97,6 +97,7 @@ typedef struct {
     double under;                // metres of rim that lie on the ground
     size_t aloft;                // how many pieces hang in the air; `gap`: of the furthest off where it is, and how far from the nearest thing
     ProbeSpot gap;
+    ProbeSpot gapes;             // the widest hole that one looks in through and that is as open as it is long, `much` round; none of it where a plank only ends at another
     ProbeSeen seen;
     float back[PROBE_BACKS];     // of all one sees from one side the share that is backs a game does not draw, from where that is most
     float turned;                // of `back[PROBE_INSIDE]` what is of closed pieces, of which there is no doubt

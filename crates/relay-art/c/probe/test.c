@@ -1251,6 +1251,17 @@ static void firsts(unsigned threads) {
         hold(!told(m, &b, threads, &o), "a plate on a body is not read");
         hold(loud(&o, "inside_out") == (k == 1) && !loud(&o, "through"), F("a piece on a body, %d: inside out is told wrongly", k));
     }
+    // A neck that is open 32 cm round is told though one sees little of its inside; a plank as long round, open where it ends, is not.
+    for (int k = 0; k < 2; k++) {
+        l = (Parts){0};
+        Part body = {.name = "body", .more = ONE}, neck = {.name = "neck", .more = ONE};
+        box(m, &body, v3(-.25f, -.25f, 0.f), v3(.25f, .25f, 1.f), 4, false, .5f);
+        if (k) box(m, &neck, v3(-.1f, -.005f, 1.02f), v3(.1f, .005f, 1.14f), 4, true, .5f);
+        else box(m, &neck, v3(-.04f, -.04f, 1.02f), v3(.04f, .04f, 1.14f), 4, true, .5f);
+        PUSH(m, l, body);
+        PUSH(m, l, neck);
+        first(m, k ? "a plank that is open where it ends" : "a neck that is open", &l, NULL, k ? NULL : "hole", "32 cm round, and one looks into it", threads);
+    }
     // Of several that are inside out one is shown, and the others are named.
     l = sound(m);
     l.p[0].more = ONE;

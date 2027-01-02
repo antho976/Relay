@@ -250,6 +250,7 @@ static void edges(Work *w) {
     // What is open: edges that hang together are one rim.
     ProbeSpots rims = {0}, holes = {0}, shut = {0}, ends_ = {0}, stood = {0};
     Floats high = {0};
+    V3s swept = {0};                // twice the area that lies in each rim, seen along its way
     Flags lifted = {0};
     Ids of = {0};
     if (open.n) { SIZED(m, of, s->at.n); FILL(of, PROBE_NONE); }
@@ -258,11 +259,15 @@ static void edges(Work *w) {
         const uint32_t t = edge_face(w, open.p[i], 0), r = top(up, ends.v[0]);
         const V3 a = AT(s->at, ends.v[0]), b = AT(s->at, ends.v[1]);
         const float l = len(sub(a, b));
-        if (AT(of, r) == PROBE_NONE) { of.p[r] = (uint32_t)rims.n; PUSH(m, rims, ((ProbeSpot){.at = v3(0.f, 0.f, 0.f), .part = AT(o->piece, t)})); PUSH(m, high, -FLT_MAX); PUSH(m, lifted, 0); }
+        if (AT(of, r) == PROBE_NONE) { of.p[r] = (uint32_t)rims.n; PUSH(m, rims, ((ProbeSpot){.at = v3(0.f, 0.f, 0.f), .part = AT(o->piece, t)})); PUSH(m, high, -FLT_MAX); PUSH(m, lifted, 0); PUSH(m, swept, v3(0.f, 0.f, 0.f)); }
         ProbeSpot *x = &AT(rims, of.p[r]);
         x->at = add(x->at, mul(lerp(a, b, 0.5f), l + 1e-12f));
         x->much += l + 1e-12f;
         x->many++;
+        // From one of its own places, or a far one costs the number its last digits.
+        const bool back = AT(s->corners, AT(w->e.corners, AT(w->e.start, open.p[i]))) != ends.v[0];
+        const V3 mid = AT(s->at, r);
+        AT(swept, of.p[r]) = add(AT(swept, of.p[r]), mul(cross(sub(a, mid), sub(b, mid)), back ? -1.f : 1.f));
         AT(high, of.p[r]) = mostf(high.p[of.p[r]], mostf(a.c[2], b.c[2]));
         ProbePiece *p = &AT(o->pieces, x->part);
         p->closed = false;
@@ -332,6 +337,7 @@ static void edges(Work *w) {
         p->holes++;
         if (!open_.p[i]) unseen++;
         PUSH(m, *(open_.p[i] ? &holes : below ? &ends_ : &shut), x);
+        if (open_.p[i] && x.much > o->gapes.much && len(swept.p[i]) > .5f * x.much * x.much / 6.283f) o->gapes = x;      // half of what a ring so long has
         if (open_.p[i]) high.p[i] = FLT_MAX;            // told of
     }
     for (size_t i = 0; w->f->marked && i < open.n; i++) {
