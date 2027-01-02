@@ -1272,7 +1272,7 @@ static void rays_look(const Rays *r, const Spot *s, const V3 lies[2], float a, M
                 for (int n = 0; n < 6 && q.t < FLT_MAX && dot(AT(tree->way, q.tri), SPOT(ways, i)) < 0.f; n++) {
                     const float on = out_ + r->lift;
                     if (on >= r->far_in) { q.t = FLT_MAX; break; }
-                    wide_bunch(&tree->wide, add(from, mul(SPOT(ways, i), on)), &SPOT(ways, i), 1, r->far_in - on, BUNCH_WHICH, &q);
+                    if (!wide_ray(&tree->wide, add(from, mul(SPOT(ways, i), on)), SPOT(ways, i), r->far_in - on, &q)) q.t = FLT_MAX;
                     if (q.t < FLT_MAX) out_ = on + q.t;
                 }
                 turned_ = q.t < FLT_MAX && dot(AT(tree->way, q.tri), SPOT(ways, i)) >= 0.f ? withinf((dot(AT(tree->way, q.tri), s->n) + 0.985f) / 0.12f, 0.f, 1.f) : 0.f;
