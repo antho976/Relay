@@ -2816,5 +2816,23 @@ told("and not for a trial of a few triangles, nor where it is not wanted", "whol
 was_ = ball_.look(name="SM_Sheets", sheets=[1, .2])
 far_ = ball(60, size=(.05, .05, .11)).look(name="SM_Sheets", sheets=[1, .2])
 told("look(sheets=) gives both as pictures, and how it was under the whole", len(was_) == len(far_) == 2 and all(x.ndim == 3 for x in far_) and len(far_[0]) > 1.4 * len(was_[0]), [x.shape for x in (*was_, *far_)])
+# The nearest places show every stuff there is, small ones from the side where most of their pieces are seen; a flat end of one colour is no piece to judge while there is another.
+body_ = ball(60, size=(.1, .1, .16), mat="Hide")
+for x_ in (-.045, -.015, .015, .045):
+    body_ = body_ + ball(16, size=(.008, .006, .012), at=(x_, .099 * (1 - (x_ / .1) ** 2) ** .5, 0), mat="Nail")
+body_.look(sheets=[1, .3])
+told("four nails on the far side have a place, and are seen side by side", any("] Nail: seen best" in x and "4 pieces" in x for x in body_.told["patches"]), body_.told["patches"])
+def drum_(n=96, r=.1, y=.06):
+    a = np.arange(n) * 2 * np.pi / n
+    rim = np.c_[np.cos(a) * r, np.zeros(n), np.sin(a) * r]
+    v = np.r_[*(rim + (0, y * (2 * k / 12 - 1), 0) for k in range(13)), [(0, -y, 0), (0, y, 0)]]
+    i, j = np.arange(n), (np.arange(n) + 1) % n
+    f = [np.c_[i + k * n, j + k * n, j + k * n + n] for k in range(12)] + [np.c_[i + k * n, j + k * n + n, i + k * n + n] for k in range(12)]
+    f = np.concatenate(f + [np.c_[j, i, np.full(n, 13 * n)], np.c_[i + 12 * n, j + 12 * n, np.full(n, 13 * n + 1)]])
+    return ra.Mesh(v, f, mat="Wool").outward()
+drum = drum_()
+drum.look(sheets=[1, .3])
+at_ = [[float(y) for y in re.search(r"\[(.*?)\]", x)[1].split(",")] for x in drum.told["patches"] if "large bare" in x]
+told("a large bare piece is not the flat end", at_ and abs(at_[0][1]) < .055, drum.told["patches"])
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

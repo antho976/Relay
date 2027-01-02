@@ -101,10 +101,14 @@ extern const uint8_t onlook_greys[ONLOOK_LIGHTS][2];
 
 // ---- patch.c
 /// What of a place as wide as a near picture can be measured and led to what strangers found worst more often than dice did (42 models, 91 faults: 2 Jan 2027). What did not, is not here: how
-/// soft its picture is, how often one mark comes again, ragged outlines, open edges, ends in the air.
-typedef enum { PATCH_MEET, PATCH_LARGE, PATCH_MIDDLE, PATCH_COARSE, PATCH_NAMED, PATCH_TONE, PATCHES } OnlookKind;
+/// soft its picture is, how often one mark comes again, ragged outlines, open edges, ends in the air. What is left over goes to each stuff no place shows yet, the finest made first (the six arms: 9 of 12
+/// faults of fingers, nails and cord in a place, 4 without).
+typedef enum { PATCH_MEET, PATCH_LARGE, PATCH_MIDDLE, PATCH_COARSE, PATCH_NAMED, PATCH_TONE, PATCH_STUFF, PATCHES } OnlookKind;
 /// `seen`: pixels of it from all sides; `most`, `share`: the two stuffs there is most of; `two`: those whose colours are nearest.
-typedef struct { V3 at; OnlookEye eye; OnlookKind why; uint32_t seen, most[2], two[2]; float there, share[2], is[PATCHES]; } OnlookPatch;
+/// `stuff`: each that is in it, its share of the picture, and the pieces of it that stand apart there; `dull`: how much of it is flat and of one colour or the inside of an open end; `back`: seen from within.
+typedef struct { uint32_t is, pieces; float share, apart; } OnlookStuff;
+enum { STUFFS = 24 };
+typedef struct { V3 at; OnlookEye eye; OnlookKind why; uint32_t seen, most[2], two[2], stuffs; float there, share[2], is[PATCHES], dull, back; OnlookStuff stuff[STUFFS]; } OnlookPatch;
 LIST(OnlookPatch, OnlookPatches);
 /// The eight places to look at near, `wide` metres each, from where a player stands (`from`).
 OnlookPatches onlook_patches(Onlook *o, const OnlookModel *a, V3 from, float wide, uint32_t side);
