@@ -8,9 +8,10 @@
 #define OVER 0.0008                    // metres: less is not seen at arm's length
 #define UNDER 0.015                    // what is further below than that is no cloth that ought to be above
 enum { WAYS = 24 };                    // so many ways out of a place are looked along
+enum { OPEN = 6 };                     // free ones of a place where cloth that is drawn out or sunk in is noticed: a corner crumpled behind a neck had 2 to 5, through a gap
 
-/// Which of these places, each with its way out, are seen from anywhere: two free ways of 24 at the least.
-static Flags seen(Mem *m, const Mesh *all, size_t many, V3s at, V3s out, unsigned threads) {
+/// Which of these places, each with its way out, are seen from anywhere: so many free ways of 24 at the least.
+static Flags seen(Mem *m, const Mesh *all, size_t many, V3s at, V3s out, int least_, unsigned threads) {
     V3s from = {0}, way = {0};
     for (size_t i = 0; i < at.n; i++) for (int k = 0; k < WAYS; k++) {
         const double z = 1. - ((double)k + 0.5) / (double)WAYS * 0.9, r = sqrt(1. - z * z), a = 2.399963 * (double)k;
@@ -22,7 +23,7 @@ static Flags seen(Mem *m, const Mesh *all, size_t many, V3s at, V3s out, unsigne
     ZEROED(m, is, at.n);
     if (!from.n) return is;
     const DrapeHit *h = drape_rays(m, all, many, from, way, 10.f, threads);
-    for (size_t i = 0; i < at.n; i++) { int free_ = 0; for (int k = 0; k < WAYS; k++) free_ += h[i * WAYS + (size_t)k].body == UINT32_MAX; AT(is, i) = free_ >= 2; }
+    for (size_t i = 0; i < at.n; i++) { int free_ = 0; for (int k = 0; k < WAYS; k++) free_ += h[i * WAYS + (size_t)k].body == UINT32_MAX; AT(is, i) = free_ >= least_; }
     return is;
 }
 Flags drape_in_sight(Mem *mem, const Mesh *bodies, size_t many, D3s now, Tris tris, V3s at, bool sunk, unsigned threads) {
@@ -40,7 +41,7 @@ Flags drape_in_sight(Mem *mem, const Mesh *bodies, size_t many, D3s now, Tris tr
     if (at.n) {
         const DrapeHit *h = sunk ? drape_rays(m, all.p, many, at, (V3s){0}, 1.f, threads) : drape_rays(m, &AT(all, many), 1, at, (V3s){0}, 1.f, threads);
         for (size_t i = 0; i < at.n; i++) { const bool hit = h[i].body != UINT32_MAX; PUSH(m, on, hit ? h[i].at : AT(at, i)); PUSH(m, out, hit ? h[i].way : v3(0.f, 0.f, 1.f)); PUSH(m, back, mul(AT(out, i), -1.f)); }
-        const Flags front = seen(m, all.p, all.n, on, out, threads), behind = seen(m, all.p, all.n, on, back, threads);
+        const Flags front = seen(m, all.p, all.n, on, out, OPEN, threads), behind = seen(m, all.p, all.n, on, back, OPEN, threads);
         for (size_t i = 0; i < at.n; i++) AT(is, i) = AT(front, i) || AT(behind, i);
     }
     mem_close(&own);
@@ -148,7 +149,7 @@ DrapeOuts drape_out_of(Mem *mem, const Mesh *bodies, size_t many, D3s now, Tris 
             PUSH(m, tops, narrow(AT(at, a->top)));
             PUSH(m, outs, narrow(AT(ways, a->top)));
         }
-        const Flags is = seen(m, all.p, all.n, tops, outs, threads);
+        const Flags is = seen(m, all.p, all.n, tops, outs, 2, threads);
         size_t kept = first;
         for (size_t i = first; i < o.n; i++) if (AT(is, i - first)) AT(o, kept++) = AT(o, i);
         o.n = kept;
@@ -203,7 +204,7 @@ DrapeOuts drape_crossed(Mem *mem, const Mesh *bodies, size_t many, D3s now, Tris
     // Either side of the layer that is crossed may be the one that is seen.
     V3s back = {0};
     for (size_t i = 0; i < outs.n; i++) PUSH(m, back, mul(AT(outs, i), -1.f));
-    const Flags front = seen(m, all.p, all.n, at, outs, threads), behind = seen(m, all.p, all.n, at, back, threads);
+    const Flags front = seen(m, all.p, all.n, at, outs, 2, threads), behind = seen(m, all.p, all.n, at, back, 2, threads);
     for (size_t i = 0; i < all_.n; i++) if ((AT(front, i) || AT(behind, i)) && AT(all_, i).high > OVER * 0.5 && AT(all_, i).wide > 0.008) PUSH(mem, o, AT(all_, i));
     if (o.n > 1) qsort(o.p, o.n, sizeof *o.p, by_high);
     mem_close(&own);
