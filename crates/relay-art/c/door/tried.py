@@ -1669,6 +1669,7 @@ def q_fold(gap):
     x = np.minimum(s, .1) + r * np.sin(a) - np.maximum(s - .1 - np.pi * r, 0)
     return ra.Mesh(np.stack([x, q_grid[:, 1], -r * (1 - np.cos(a))], 1), q_flat)
 told("a folded sheet too thick for its fold is told, and only that", [("comes out through" in q_heard(lambda: q_fold(g).plate(t))[1]) for g, t in ((.002, .004), (.01, .004), (.02, .004))] == [True, False, False], q_heard(lambda: q_fold(.002).plate(.004))[1])
+told("nor one whose layers lie the same way up, as a bandage's", "comes out" not in q_heard(lambda: ra.Mesh(np.concatenate([q_fold(.02).v[:400], q_fold(.02).v[:400] + [0, 0, .001]]), np.concatenate([(q_ := q_flat[(q_flat < 400).all(1)]), q_ + 400])).plate(.004))[1])
 ra._plates.clear()
 q_side = ra.Mesh(np.stack([.2 + .02 * np.sin(20 * q_grid[:, 0]), q_grid[:, 0], q_grid[:, 1]], 1), q_flat)
 q_says = [q_heard(f)[1] for f in (lambda: q_side.plate(.003), lambda: q_side.copy(v=q_side.v * np.float32([-1, 1, 1]), f=q_side.f[:, ::-1]).plate(.003), lambda: q_side.copy(v=q_side.v + np.float32([0, .5, 0])).plate(.003), lambda: q_side.copy(v=q_side.v * np.float32([-1, 1, 1])).plate(.003))]

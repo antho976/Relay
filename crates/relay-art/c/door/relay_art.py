@@ -961,7 +961,7 @@ def _plated(m, t):
     on, mid = np.flatnonzero(area > 1e-9 * area.sum()), c.mean(1)
     n = way[on] / area[on, None]
     a = ask("rays", path=npz(o=np.float32(mid[on] - n * 1e-3 * t), d=np.float32(-n)), on=[Mesh(m.v, m.f, _sure=True)], far=float(t))["arrays"]
-    far, flat = a["t"].reshape(-1) + 1e-3 * t, np.abs(np.einsum("ij,ij->i", a["n"], n)) > .5       # not round a bend, where it is the next bit of the same layer
+    far, flat = a["t"].reshape(-1) + 1e-3 * t, np.einsum("ij,ij->i", a["n"], n) < -.5       # back to back: of layers that lie the same way up it comes out under both, where nobody looks
     bad = (a["body"].reshape(-1) >= 0) & flat & (far < .85 * t)
     if bad.sum() > 20 and area[on][bad].sum() > .005 * area.sum():
         i = on[bad][len(far[bad]) // 2]
