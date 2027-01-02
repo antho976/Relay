@@ -2,10 +2,10 @@
 // points can carry is taken out of it there, and no more; where nothing is so sharp not a bit changes.
 #include "drape/in.h"
 
-#define TOOTH 0.05                     // what a point stands off the even run of those round it, in lengths of its sides: from there on it is drawn in,
-#define TEETH 0.15                     // and from there on wholly
-#define SHARP 0.1                      // where one stands off so far, it and those RINGS_EVEN round it are looked at, and no others
-#define RINGS_EVEN 2
+#define TOOTH 0.02                     // what a point stands off the even run of those round it, in lengths of its sides: from there on it is drawn in,
+#define TEETH 0.06                     // and from there on wholly
+#define SHARP 0.15                     // where one stands off so far, it and those RINGS_EVEN rings round it are looked at, and no others
+#define RINGS_EVEN 1
 #define TURNS_EVEN 10
 #define DRAWN_IN 0.4                   // the most that is steady where each point has six round it
 typedef struct { D3s at; Ids first, beside; D3s off, next; Reals far; } Evens;
