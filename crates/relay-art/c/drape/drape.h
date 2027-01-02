@@ -101,6 +101,10 @@ D3s drape_ways(Mem *m, D3s at, Tris tris);             // the way out at each po
 typedef struct { D3s at, out; double wide; } DrapeFolds;
 Why drape_folded(Mem *m, const DrapeCloth *c, double folds, double side, DrapeFolds *out);
 
+// ---- even.c
+/// `at` without the teeth its folds have where they are sharper than its points can carry; what was so sharp in `laid`, its rims and what is `held` stays.
+D3s drape_evened(Mem *m, D3s at, D3s laid, Tris tris, Flags held);
+
 // ---- tube.c
 /// Finds `way` and `along` of a cloth that goes round and is open at two ends, and lifts slack[0] to what its longest side needs. False: it is no such cloth.
 bool drape_tube(Mem *m, DrapeCloth *c);

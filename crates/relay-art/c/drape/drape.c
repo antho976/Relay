@@ -1431,6 +1431,7 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
     Apart *self = apart_new(m, now.n, c->tris, c->seams, within(set->thick * 1.05, 5e-4, own_side * 0.55), own_side, threads);
     ClothOn clear = g.on;
     clear.apart = least(set->gap, own_side * 0.3);
+    if (fold > 0. && !(kept > 0.)) apart_go(self, b.at, drape_evened(m, b.at, c->at, c->tris, b.held), 8);
     (void)drape_cleared(b.at, b.tris, b.held, false, tied.posts, &tied.room, 0.06);
     // Between the points that fell the cloth is only led along, and moved clear of a body it may be moved into its own next layer: neither may put it through itself.
     for (int turn = 0; turn < 3; turn++) {

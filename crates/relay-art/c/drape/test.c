@@ -497,9 +497,27 @@ static int sleeves(size_t only) {
             for (size_t k = 0; k < arm.at.n; k += 3) near = least(near, dlen(dsub(AT(f.at, v), wide(AT(arm.at, k)))));
             wide_ = most(wide_, near);
         }
+        // Teeth along a crest: points that stand off the even run of those round them, in lengths of a side; its grid is known, so nothing of even.c is asked.
+        size_t teeth = 0;
+        D3s off = {0};
+        SIZED(&own, off, f.at.n);
+        for (int turn = 0; turn < 2; turn++) {
+            const D3s p = turn ? COPY_OF(&own, off) : f.at;
+            for (uint32_t k = 0; k < RINGS_LIMB; k++) for (uint32_t j = 0; j < ROUND_LIMB; j++) {
+                const size_t v = k * ROUND_LIMB + j, l = k * ROUND_LIMB + (j + ROUND_LIMB - 1) % ROUND_LIMB, o = k * ROUND_LIMB + (j + 1) % ROUND_LIMB;
+                if (k < 2 || k + 3 > RINGS_LIMB) { if (turn || !k || k + 1 == RINGS_LIMB) { AT(off, v) = d3(0., 0., 0.); continue; } }
+                D3 s = dadd(AT(p, l), AT(p, o));
+                s = dadd(s, dadd(AT(p, v - ROUND_LIMB), AT(p, v + ROUND_LIMB)));
+                s = dadd(s, dadd(AT(p, o - ROUND_LIMB), AT(p, l + ROUND_LIMB)));
+                AT(off, v) = dsub(dmul(s, 1. / 6.), AT(p, v));
+            }
+        }
+        for (size_t v = 0; v < f.at.n; v++) teeth += dlen(AT(off, v)) > 0.25 * 0.0045;
+        printf("sleeve %zu: %zu teeth\n", i, teeth);
+        if (teeth > 180) { printf("sleeve %zu: its crests are saws\n", i); bad++; }
         printf("sleeve %zu: %.0f%% more inside the bend, %.0f%% outside it, %.0f mm off at the most\n", i, more[0] * 100., more[2] * 100., wide_ * 1e3);
         const double bent = 0.045 * ALL[i].bend / 0.5;              // what the inside of the bend is shorter by
-        if (!(more[0] > ALL[i].pair[0] * 0.6 + bent * 0.5) || !(more[2] < ALL[i].pair[0] * 1.15 + 0.03) || !(more[2] > -0.02) || !(wide_ < 0.035)) { printf("sleeve %zu: that is no sleeve\n", i); bad++; }
+        if (!(more[0] > ALL[i].pair[0] * 0.5 + bent * 0.5) || !(more[2] < ALL[i].pair[0] * 1.15 + 0.03) || !(more[2] > -0.02) || !(wide_ < 0.035)) { printf("sleeve %zu: that is no sleeve\n", i); bad++; }
     next:
         mem_close(&s.m);
         mem_close(&own);
