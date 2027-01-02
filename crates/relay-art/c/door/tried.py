@@ -1643,6 +1643,16 @@ def open_(m):
     return ra.Mesh(m.v, m.f[~((np.ptp(c[..., 2], axis=1) < 1e-6) & ((c[..., 2].mean(1) < -.6) | (c[..., 2].mean(1) > .07)))])
 worn_, says_ = heard_(lambda: open_(legs_(.085)).settled(on=[legs_(.07, .03)], slack=(.3, .05)))
 told("a pair of trousers takes slack along and round without way=", worn_ is not None and "bag" not in says_, says_)
+# The two sheets are named while the form is cheap to change: at the first file with no paint on it, once; not of what is painted, nor of a trial of some few triangles.
+if os.path.exists(".relay-art/form-said"): os.remove(".relay-art/form-said")
+bare_ = ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12, -.12, -.12), (.12, .12, .12), .005)
+worn_ = bare_.unwrap(256)
+says_ = [heard_(f)[1] for f in (lambda: worn_.write("form.glb", mats={"Body": {"color": np.full((256, 256, 3), 90, np.uint8) + (np.arange(256) % 9)[:, None].astype(np.uint8)}}), lambda: ball(4).write("form.glb"), lambda: bare_.write("form.glb"), lambda: bare_.write("form.glb"), lambda: bare_.look("front"))]
+told("the two sheets are named once, at the first file that has no paint yet", ["sheets=[4, .5]" in x for x in says_] == [False, False, True, False, False], says_)
+# An answer names no file that is gone; a mesh whose stuff is None is as one that says none.
+told("ask() gives arrays and no name of a file that is gone", "out" not in (a_ := ra.ask("rays", path=ra.npz(o=np.float32([[0, 0, 1]])), on=[bare_])) and abs(float(a_["arrays"]["t"][0]) - .9) < .01, a_)
+one_, said_ = heard_(lambda: ra.Mesh(bare_.v, bare_.f, mat=None))
+told("mat=None is as none given", one_ is not None and one_.mats == ["Body"], said_)
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
 t_ = np.linspace(0, 2 * np.pi, 41)
 ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]

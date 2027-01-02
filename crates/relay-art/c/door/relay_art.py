@@ -111,7 +111,8 @@ def ask(op, **options):
         if files and str(a.get("out", "")).endswith(".npz"):
             with np.load(_real(a["out"])) as z:
                 a["arrays"] = {k: z[k] for k in z.files}
-            files += [a["out"]] if a["out"] != options.get("out") else []
+            if a["out"] != options.get("out"):      # it is gone at once: no name of it
+                files.append(a.pop("out"))
         for x in a.get("wrong") or ():
             for f, name in names.items():
                 if isinstance(x, dict) and "what" in x:
@@ -575,6 +576,31 @@ def _sheets(told, stem=None):
     if "whole" in told and (x := f"not judged by any check: {told['unjudged']}: {told['whole']} {told['nearest']}") not in _heard:
         _heard.add(x)
         print("relay_art:", x, file=sys.stderr, flush=True)
+        if "no paint yet" in x:
+            _form_said()
+
+
+def _form_said():
+    """Whether that the form is to be judged was said in this folder already, in the last hours; from now on it was."""
+    at = _real(".relay-art/form-said")
+    try:
+        was = time.time() - os.path.getmtime(at) < 8 * 3600
+        os.makedirs(os.path.dirname(at), exist_ok=True)
+        if not was:
+            os.utime(at)
+        return was
+    except FileNotFoundError:
+        open(at, "w").close()
+        return False
+
+
+def _unjudged(m, mats):
+    """Names the two sheets while the form is cheap to change: once, at the first file or look of a thing that has no picture on it. At check(), when all is painted, it comes too late."""
+    def paint(x):
+        return np.ndim(x) >= 2 or isinstance(x, (str, os.PathLike)) and "." in os.fspath(x)
+    worn = {n: {**m.looks.get(n, {}), **((mats or {}).get(n) or {})} for n in m.mats}
+    if len(m.f) >= 4000 and m.c is None and not any(paint(x) for w in worn.values() for x in w.values()) and not _form_said():
+        print("relay_art: it has no paint yet, now its form is cheap to change: whole, near = m.look(sheets=[4, .5]) shows all of it as a stranger sees it, and its eight nearest places. Look at both", file=sys.stderr, flush=True)
 
 
 def _leans(normal):
@@ -1105,6 +1131,8 @@ class Mesh:
         self.c = None if c is None else np.asarray(c) if _sure else _hue("c", c)
         if self.c is not None and self.c.shape in ((3,), (4,)):
             self.c = np.tile(self.c, (len(self.v), 1))
+        if mat is None and len(mats or [0]) == 1:       # not said, as where it is not given
+            mat = (mats or ["Body"])[0]
         self.mats = [mat] if isinstance(mat, str) else list(mats or [])
         self.mat = np.zeros(len(self.f), np.int64) if isinstance(mat, str) else np.asarray(mat)
         self.bones, self.joints, self.weights = bones, joints, weights
@@ -2217,7 +2245,7 @@ class Mesh:
 
     # ---- jobs of its own
     def settled(self, on=(), **options):
-        """This mesh as cloth, fallen on meshes, one or a list: the same points in the same order; thick= and finer= add more behind them, and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
+        """This mesh as cloth, fallen on meshes, one or a list: the same points in the same order; thick= and finer= add more behind them (finer=1 cuts each triangle in 4, 2 in 16), and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
         hold= folds the form you made where it lies: slack=.1 (a tenth more cloth each way; of a tube, a sleeve, (.3, .05): so much longer than the middle of it lies, and wider round it, as if cut straight; trousers too; of a coat with its sleeves way= (n, 3) says by point which way is along), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
         stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
@@ -2242,6 +2270,9 @@ class Mesh:
             much = float(np.median(cut[long > 0] / long[long > 0])) if (long > 0).any() else 1
             if much > 12:       # a hundred times as much cloth never comes to rest
                 raise Wrong(f"settled: rest= is cut {much:.3g} times as large as the cloth is laid, and for gathers it is 1.5 to 3 times as wide", "metres: rest / 100 if they are centimetres, rest / 1000 if millimetres")
+        times = options.get("finer")
+        if isinstance(times, (int, np.integer)) and 0 < times <= 3 and (many := len(self.v) * 4 ** int(times) * (2 if options.get("thick") else 1)) > 200000:
+            _say(f"settled: finer={times} cuts each triangle in {4 ** int(times)}: its {len(self.v):,} points come out as about {many:,}, and all you make of it carries them")
         a = ask("settle", path=npz(**self._arrays(), **by), on=on, **{k: v for k, v in options.items() if k not in by})
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
@@ -3179,6 +3210,8 @@ class Mesh:
                     _heard.discard(x)
                     self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f"{n}: {x}"]})["wrong"]]}
         done = [_job("write", [x for x in files if x], **o)["path"]]
+        if not stem.startswith(_FOLDER + "/"):
+            _unjudged(self, mats)
         _put_back(_real(done[0]), mats)
         if _came and not stem.startswith(_FOLDER + "/"):
             _as_came(_real(done[0]))
@@ -3337,6 +3370,8 @@ class Mesh:
             if "path" not in a:             # sheets=: those two alone
                 return picture(self.told["whole"]), picture(self.told["nearest"])
             seen = picture(a["path"])
+            if "whole" not in self.told and not options.get("near"):
+                _unjudged(self, mats)
             if name is None:
                 del self.told["path"]       # it is gone at once
             return seen
