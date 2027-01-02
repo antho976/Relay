@@ -510,6 +510,38 @@ for s_, wide_ in ((1, .013), (.5, .016), (20, .02)):
     told(f"a thumb closes over the fingers of a fist, {s_} times a hand", not o_.told and -.003 * s_ < off_.min() < .004 * s_ and o_.off["thumb"][1:].min() < .001 * s_, f"{o_.told} {off_ / s_} {o_.off} {o_.bend}"[:600])
     told("each bone's back is square to it, and that of a finger looks away from what it holds", all(np.abs((u_[k] * np.diff(o_.joints[k], axis=0)).sum(1)).max() < 1e-5 * s_ and np.allclose(np.linalg.norm(u_[k], axis=1), 1, atol=1e-5) for k in u_)
          and all((u_[k][1] * ((o_.joints[k][1] + o_.joints[k][2]) / 2 - pole_.v.mean(0)) * [1, 1, 0]).sum() > 0 for k in ("index", "middle", "ring", "little")), str(u_)[:500])
+# A hand of another build round a thin, a middling and a thick handle: the thumb presses with the whole of its pad from over against the palm, on the handle or on a finger that is between them.
+hand_ = {"wrist": np.zeros(3), "index": [(-.001, -.088, .031), (-.023, -.126, .032), (-.041, -.145, .033), (-.061, -.154, .034)], "middle": [(.003, -.091, .010), (-.021, -.134, .010), (-.041, -.156, .010), (-.062, -.166, .010)],
+         "ring": [(.002, -.086, -.011), (-.020, -.126, -.013), (-.040, -.147, -.014), (-.060, -.157, -.015)], "little": [(-.002, -.078, -.030), (-.019, -.109, -.034), (-.034, -.125, -.036), (-.051, -.134, -.038)],
+         "thumb": [(-.010, -.014, .024), (-.026, -.046, .047), (-.050, -.068, .053), (-.070, -.085, .050)]}
+hand_ = {k: np.float64(x) for k, x in hand_.items()}
+thick_ = {"index": [.0125, .0098, .0086, .0072], "middle": [.0127, .01, .0088, .0074], "ring": [.012, .0094, .0083, .007], "little": [.0108, .0083, .0073, .0062], "thumb": [.015, .0125, .0112, .0088]}
+ends_ = lambda q, r: np.concatenate([q[:3], q[3:] + (q[2] - q[3]) / np.linalg.norm(q[2] - q[3]) * r])     # noqa: E731
+for half_ in (.010, .015, .0175, .025):
+    line_ = np.float64([(-.021 - half_, -.072, -.1), (-.021 - half_, -.079, .1)])
+    o_ = ra.grasp(hand_, thick_, ra.surface(lambda p: ra.strokes(p, [line_], half_), line_.min(0) - .03, line_.max(0) + .03, .002))
+    j_, r_ = ends_(o_.joints["thumb"], .0088), np.linspace(.0112, .0088, 9)[3:]
+    p_ = j_[2] + (j_[3] - j_[2]) * np.linspace(0, 1, 9)[3:, None]
+    pad_ = p_ - o_.up["thumb"][2] * r_[:, None] * .5
+    near_ = np.minimum(ra.strokes(pad_, [line_], half_), ra.strokes(pad_, [ends_(o_.joints[k], thick_[k][3])[1:] for k in ("index", "middle", "ring", "little")], [np.float64(thick_[k][1:]) for k in ("index", "middle", "ring", "little")])) - r_ * .5
+    u_ = (line_[1] - line_[0]) / np.linalg.norm(line_[1] - line_[0])
+    to_ = line_[0] - p_
+    to_ -= np.outer(to_ @ u_, u_)
+    to_ /= np.linalg.norm(to_, axis=1)[:, None]
+    told(f"a thumb presses with its pad towards a handle of {half_ * 2000:.0f} mm, from over against the palm", not o_.told and near_.max() < .0015 and (to_ * -o_.up["thumb"][2]).sum(1).mean() > .7 and to_[:, 0].mean() > .5,
+         f"{o_.told} {np.round(near_ * 1000, 1)} {(to_ * -o_.up['thumb'][2]).sum(1).round(2)} {to_.round(2).tolist()}"[:600])
+# Your own open hand closed with it: no flesh lost where it bends, a crease inside, and what does not move is where it was.
+one_, rs_ = np.float64([(0, 0, 0), (.045, 0, 0), (.072, 0, -.002), (.094, 0, -.005)]), np.float64([.0115, .0098, .0086, .0072])
+back_ = np.float64([(-.07, 0, 0), (0, 0, 0)])
+skin_ = ra.surface(lambda p: ra.smin(ra.strokes(p, [one_], [rs_]), ra.strokes(p, [back_], [np.float64([.013, .0115])]), .004), (-.1, -.03, -.03), (.13, .03, .03), .001)
+o_ = ra.grasp({"wrist": back_[0], "index": one_}, {"index": rs_}, ra.surface(lambda p: ra.strokes(p, [np.float64([(.022, -.05, -.0285), (.022, .05, -.0285)])], .0165), (-.03, -.08, -.09), (.1, .08, .02), .002), skin=skin_)
+full_ = lambda m: np.einsum("ij,ij->i", m.v[m.f[:, 0]].astype(float), np.cross(m.v[m.f[:, 1]].astype(float), m.v[m.f[:, 2]].astype(float))).sum() / 6     # noqa: E731
+q_ = o_.joints["index"]
+b_ = (q_[0] - q_[1]) / np.linalg.norm(q_[0] - q_[1]) + (q_[2] - q_[1]) / np.linalg.norm(q_[2] - q_[1])
+b_, x_ = b_ / np.linalg.norm(b_), o_.skin.v - q_[1]
+fold_ = (x_ @ b_)[(np.linalg.norm(x_ - np.outer(x_ @ b_, b_), axis=1) < .0015) & (x_ @ b_ > 0)]
+told("your own hand closes with its joints: as much flesh as before, and a crease where it bends", abs(full_(o_.skin) / full_(skin_) - 1) < .03 and np.abs(o_.skin.v - skin_.v)[skin_.v[:, 0] < -.02].max() < 1e-6 and o_.bend["index"][1] > 60
+     and .003 < fold_.min() < .0095 and abs(ra.strokes(o_.skin.v.astype(float), [q_], [rs_])[skin_.v[:, 0] > .088]).max() < .0015, f"{full_(o_.skin) / full_(skin_):.3f} {fold_.min():.4f} {o_.bend} {np.abs(o_.skin.v - skin_.v)[skin_.v[:, 0] < -.02].max()}")
 with contextlib.redirect_stderr(io.StringIO()):
     o_ = ra.grasp({"tail": open_["index_r"] + [0, -1, 0]}, .008, bar_)
 told("a tail too far off is told so", len(o_.told) == 1 and "does not reach" in o_.told[0], str(o_.told))

@@ -8,12 +8,13 @@
 #include <stdlib.h>
 
 enum { JOINTS = 64, CHAINS = 64, KEPT = 192, WIDE = 2600, SAMPLES = 7, STEP = 5 };        // most joints of a chain, most chains, ways followed at once and those of a chain that goes over, places looked at along a link, degrees
+#define PAD .3f                                                               // from here on along its last link a thumb's pad lies
 #define TURNED 0.017453292519943295f
 typedef struct { V3 a, b; float ra, rb; bool outer; } Limb;                  // a link and its flesh; `outer`: of a finger, and not its first
 LIST(Limb, Limbs);
 typedef struct { size_t n; V3s at; Floats r; V3s hinge; Floats lo, hi; float swing, roll; bool over; } Chain;   // n joints, n - 1 links, each turned by the joint it begins at
 LIST(Chain, Chains);
-typedef struct { const Bvh *tree; const Winding *in; Limbs held; float press, far; } Round;                // held: what is closed already, and what never moves
+typedef struct { const Bvh *tree; const Winding *in; Limbs held; float press, far; V3 hand; } Round;        // held: what is closed already, and what never moves; hand: from the mesh to palm and first links
 typedef struct { V3 row[3]; } Turn;                                          // a turn: what becomes of x, y and z
 typedef struct { Turn t; V3 end; float cost, share, by, swing, roll; uint32_t up; } Way;
 LIST(Way, Ways);
@@ -52,32 +53,55 @@ static Limb limb_of(const Chain *c, size_t k, V3 a, V3 b) {
 /// Where along a link its flesh is looked at: at its end, and not where it hangs on the one before.
 static float place_on(size_t s) { return .16f + .84f * (float)s / (float)(SAMPLES - 1); }
 /// The least gap between a link's flesh and the mesh (`lies`; of a chain that goes over the others: and what of them it may lie on), and what it costs to lie so: in the thickness of the
-/// flesh, what it goes in weighs most. `inside`: which way the inside of the link looks.
-static float cost_of(const Round *w, const Chain *c, const Floats *may, size_t k, V3 from, V3 to, V3 inside, float *lies) {
+/// flesh, what it goes in weighs most. `flat`: how far a thumb's pad stands off, all along it. `inside`: which way the inside of the link looks.
+static float cost_of(const Round *w, const Chain *c, const Floats *may, size_t k, V3 from, V3 to, V3 inside, float *lies, float *flat) {
     const Limb l = limb_of(c, k, from, to);
-    float gap = FLT_MAX, sum = 0.f, deep = 0.f, only = FLT_MAX, faces = 1.f, beside = 1.f;
+    float gap = FLT_MAX, sum = 0.f, deep = 0.f, only = FLT_MAX, pad = 0.f, across = 0.f, past = 0.f;
+    size_t pads = 0;
     for (size_t s = 0; s < SAMPLES; s++) {
         const float u = place_on(s), r = l.ra + (l.rb - l.ra) * u;
         const V3 p = lerp(l.a, l.b, u);
         V3 on, at;
         float g = off_mesh(w, p, &on) - r;
-        const bool in = g < -r;
         for (size_t i = 0; i < w->held.n; i++) {
             const float h = off_limb(&w->held.p[i], p, &at) - r + AT(*may, i * (c->n - 1) + k);
             if (h < -w->press * r) deep = mostf(deep, (-h - w->press * r) / r);
-            if (c->over && w->held.p[i].outer) beside = leastf(beside, mostf(h, 0.f) / (mostf(h, 0.f) + 4.f * r));
-            if (c->over && w->held.p[i].outer && h < g) { g = h; on = at; }
+            if (c->over && w->held.p[i].outer && h < g) g = h;
         }
         if (g < -w->press * r) deep = mostf(deep, (-g - w->press * r) / r);
-        if (g < only) { only = g; faces = dot(unit(sub(on, p)), inside) * (in ? -1.f : 1.f); }
+        only = leastf(only, g);
+        if (c->over && k && u > PAD) {
+            // How far the flesh of the inside itself is from what it is to lie on: looked at from half way out to it, so that an edge or a tip that touches is no pad that does.
+            const V3 q = add(p, mul(inside, .5f * r));
+            float f = off_mesh(w, q, &on) - .5f * r, near = FLT_MAX;
+            V3 by = on;
+            for (size_t i = 0; i < w->held.n; i++) if (w->held.p[i].outer) {
+                const float h = off_limb(&w->held.p[i], q, &at) - .5f * r;
+                if (h < near) { near = h; if (h < f) by = at; }
+            }
+            // It presses towards what the fingers hold, from over against them: what it lies on is between the two of them, not beside it.
+            const V3 to_it = unit(sub(on, p));
+            past += 1.5f * mostf(-dot(to_it, w->hand), 0.f) + .5f * (1.f - dot(to_it, inside)) + .5f * (1.f - dot(to_it, unit(sub(by, p))));
+            f = mostf(leastf(f, near), 0.f);
+            near = mostf(near, 0.f);
+            pad += f / r;
+            across += near / (near + 4.f * r);
+            pads++;
+        }
         gap = leastf(gap, mostf(g, 0.f) / r);
         sum += mostf(g, 0.f) / r;
     }
     *lies = only;
+    if (flat && pads) *flat = pad / (float)pads * AT(c->r, k + 1);
     sum /= (float)SAMPLES;
-    // A thumb's first bone lies in the hand, its next goes along with the last, which lies on what it holds with its inside,
+    // A thumb's first bone lies in the hand, its next goes along with the last, which lies on what it holds with the whole of its pad,
     // and rather across the fingers than away from them, where it comes so far.
-    if (c->over) return 60.f * deep * deep + 4.f * deep + (k + 2 == c->n ? gap * gap + .25f * sum * sum + .5f * (1.f - faces) + .5f * beside : k ? .15f * gap * gap : 0.f);
+    if (c->over) {
+        pad = pads ? pad / (float)pads : 0.f;
+        across = pads ? across / (float)pads : 0.f;
+        past = pads ? past / (float)pads : 0.f;
+        return 60.f * deep * deep + 4.f * deep + (k + 2 == c->n ? gap * gap + 2.f * pad * pad + pad + .8f * across + past : k ? .15f * gap * gap + .1f * pad * pad : 0.f);
+    }
     return 60.f * deep * deep + 4.f * deep + gap * gap + .25f * sum * sum;
 }
 /// Bends that go on evenly from joint to joint, and no more to the side than need be, are had for nothing.
@@ -110,12 +134,12 @@ static void grow_some(void *of, size_t from, size_t to) {
         if (!k && o.roll != 0.f) o.t = first_about(&o.t, unit(along), o.roll * TURNED);
         o.end = add(was->end, swung(&o.t, along));
         float lies;
-        o.cost = was->cost + ease(c, k, o.by, o.swing, o.roll, was->share, &o.share) + cost_of(g->w, c, g->may, k, was->end, o.end, swung(&o.t, inside(c, k)), &lies);
+        o.cost = was->cost + ease(c, k, o.by, o.swing, o.roll, was->share, &o.share) + cost_of(g->w, c, g->may, k, was->end, o.end, swung(&o.t, inside(c, k)), &lies, NULL);
         g->to[i] = o;
     }
 }
 /// The points of a chain so bent, `by` its joints and then to the side and about itself; what each link lies off, which way its back looks, and what all of it costs.
-static float whole_cost(const Round *w, const Chain *c, const Floats *may, const float *by, V3 *at, float *off, V3 *back) {
+static float whole_cost(const Round *w, const Chain *c, const Floats *may, const float *by, V3 *at, float *off, V3 *back, float *flat) {
     Turn t = {{v3(1.f, 0.f, 0.f), v3(0.f, 1.f, 0.f), v3(0.f, 0.f, 1.f)}};
     float sum = 0.f, share_ = 0.f;
     const float swing = by[c->n - 1], roll = by[c->n];
@@ -127,7 +151,7 @@ static float whole_cost(const Round *w, const Chain *c, const Floats *may, const
         const V3 along = sub(AT(c->at, k + 1), AT(c->at, k));
         if (!k && roll != 0.f) t = first_about(&t, unit(along), roll * TURNED);
         const V3 to = add(end, swung(&t, along)), in = swung(&t, inside(c, k));
-        sum += ease(c, k, by[k], swing, roll, share_, &share_) + cost_of(w, c, may, k, end, to, in, &off[k]);
+        sum += ease(c, k, by[k], swing, roll, share_, &share_) + cost_of(w, c, may, k, end, to, in, &off[k], flat);
         at[k + 1] = end = to;
         back[k] = mul(in, -1.f);
     }
@@ -138,7 +162,7 @@ static int cheaper(const void *a, const void *b) {
     if (x->cost != y->cost) return x->cost < y->cost ? -1 : 1;
     return x->up != y->up ? (x->up < y->up ? -1 : 1) : x->swing != y->swing ? (x->swing < y->swing ? -1 : 1) : x->roll != y->roll ? (x->roll < y->roll ? -1 : 1) : (x->by > y->by) - (x->by < y->by);
 }
-static void close_one(Mem *m, const Round *w, const Chain *c, unsigned threads, float *by, V3 *at, float *off, float *was, V3 *back) {
+static void close_one(Mem *m, const Round *w, const Chain *c, unsigned threads, float *by, V3 *at, float *off, float *was, V3 *back, float *flat) {
     const size_t links = c->n - 1;
     // Neighbours that lie in one another as they were given, webs and all, may go on doing so; but the fingers have closed since a thumb was given, and only its root was
     // meant to lie in them.
@@ -150,7 +174,7 @@ static void close_one(Mem *m, const Round *w, const Chain *c, unsigned threads, 
         PUSH(m, may, c->over && k ? 0.f : in);
     }
     float none[JOINTS + 1] = {0};
-    (void)whole_cost(w, c, &may, none, at, was, back);
+    (void)whole_cost(w, c, &may, none, at, was, back, NULL);
     Ways steps[JOINTS] = {0};
     Way start = {.t = {{v3(1.f, 0.f, 0.f), v3(0.f, 1.f, 0.f), v3(0.f, 0.f, 1.f)}}, .end = AT(c->at, 0)};
     Ways now = {0};
@@ -171,7 +195,7 @@ static void close_one(Mem *m, const Round *w, const Chain *c, unsigned threads, 
         float b[JOINTS + 1] = {0}, o[JOINTS];
         V3 p[JOINTS + 1], up[JOINTS];
         for (size_t k = links, on = i; k--;) { const Way *x = &AT(SPOT(steps, k), on); b[k] = x->by; b[links] = x->swing; b[links + 1] = x->roll; on = x->up; }
-        float cost = whole_cost(w, c, &may, b, p, o, up);
+        float cost = whole_cost(w, c, &may, b, p, o, up, NULL);
         for (float step = (float)STEP / 2.f; step > .1f; step /= 2.f) for (int again = 0, went = 1; went && again < 6; again++) {
             went = 0;
             for (size_t k = 0; k <= links + 1; k++) for (int s = -1; s <= 1; s += 2) {
@@ -179,13 +203,13 @@ static void close_one(Mem *m, const Round *w, const Chain *c, unsigned threads, 
                 const float old = *x, hi = k < links ? AT(c->hi, k) : k == links ? c->swing : c->roll, lo = k < links ? AT(c->lo, k) : -hi;
                 *x = withinf(old + step * (float)s, lo, hi);
                 if (*x == old) continue;
-                const float then = whole_cost(w, c, &may, b, p, o, up);
+                const float then = whole_cost(w, c, &may, b, p, o, up, NULL);
                 if (then < cost) { cost = then; went = 1; } else *x = old;
             }
         }
         if (cost < best) { best = cost; memcpy(by, b, (links + 2) * sizeof *b); }
     }
-    (void)whole_cost(w, c, &may, by, at, off, back);
+    (void)whole_cost(w, c, &may, by, at, off, back, flat);
 }
 
 static bool place_of(const Tree *p, V3 *o) {
@@ -246,7 +270,7 @@ const char *door_grasp(Door *d) {
         PUSH(m, w.held, ((Limb){at.p[0], at.p[1], r.p[0], r.p[1], false}));
     }
     V3s p = {0}, up = {0};
-    Floats off = {0}, was = {0}, turn = {0}, swing = {0}, rest = {0};
+    Floats off = {0}, was = {0}, turn = {0}, swing = {0}, rest = {0}, flat = {0};
     for (size_t i = 0; i < w.held.n; i++) {
         float g = FLT_MAX;
         for (size_t s = 0; s < SAMPLES; s++) { const float u = place_on(s); const Limb *x = &w.held.p[i]; g = leastf(g, off_mesh(&w, lerp(x->a, x->b, u), &(V3){{0.f}}) - (x->ra + (x->rb - x->ra) * u)); }
@@ -256,13 +280,18 @@ const char *door_grasp(Door *d) {
         const Chain *c = &all.p[i];
         float by[JOINTS + 1] = {0}, o[JOINTS] = {0}, before[JOINTS] = {0};
         V3 at[JOINTS + 1], back[JOINTS];
+        float lay = 0.f;
         Mem own;
         mem_open(&own);
-        close_one(&own, &w, c, d->threads, by, at, o, before, back);
+        w.hand = v3(0.f, 0.f, 0.f);
+        for (size_t k = 0; c->over && k < w.held.n; k++) if (!w.held.p[k].outer) { const V3 mid = lerp(w.held.p[k].a, w.held.p[k].b, .5f); V3 on; (void)off_mesh(&w, mid, &on); w.hand = add(w.hand, unit(sub(mid, on))); }
+        w.hand = len(w.hand) > 1e-6f ? unit(w.hand) : v3(0.f, 0.f, 0.f);
+        close_one(&own, &w, c, d->threads, by, at, o, before, back, &lay);
         mem_close(&own);
         for (size_t k = 0; k < c->n; k++) PUSH(m, p, at[k]);
         for (size_t k = 0; k + 1 < c->n; k++) { PUSH(m, off, o[k]); PUSH(m, was, before[k]); PUSH(m, turn, by[k]); PUSH(m, up, back[k]); PUSH(m, w.held, limb_of(c, k, at[k], at[k + 1])); }
         PUSH(m, swing, by[c->n - 1]);
+        PUSH(m, flat, lay);
     }
     door_give(d, "p", p.p, p.n, 1, 3, 'f', 4);
     door_give(d, "up", up.p, up.n, 1, 3, 'f', 4);
@@ -270,6 +299,7 @@ const char *door_grasp(Door *d) {
     door_give(d, "was", was.p, was.n, 1, 1, 'f', 4);
     door_give(d, "turn", turn.p, turn.n, 1, 1, 'f', 4);
     door_give(d, "swing", swing.p, swing.n, 1, 1, 'f', 4);
+    door_give(d, "flat", flat.p, flat.n, 1, 1, 'f', 4);
     if (rest.n) door_give(d, "still", rest.p, rest.n, 1, 1, 'f', 4);
     return NULL;
 }

@@ -9398,14 +9398,14 @@ def _depth(mesh, mid, body, wide):
     return None
 
 
-def grasp(joints, r, on, limits=None, swing=None, press=.1):
+def grasp(joints, r, on, limits=None, swing=None, press=.1, skin=None):
     """Your own chains of joints closed round a mesh (or several): fingers round a haft, a tail round a branch. joints: {"wrist": p, "index": [knuckle, joint, joint, tip], .. "thumb": [..]} or any
     names, each a list from root to tip as it lies open or half closed. r: how thick the flesh is round the joints: a number, or by name a number or one for each point.
     Every joint bends about its own hinge (across the plane the chain is bent in; of a straight one, towards the mesh) until its flesh lies on the mesh, pressed in by `press` of its
     thickness, and not through what was closed before; the thumb last, its pad on the mesh or, where that is out of its reach as in a fist, on the fingers. With a wrist, a hand's limits
     hold; limits= (least, most) degrees for all joints but the root, or by name; swing= degrees the root may go to the sides, or by name. What comes back: joints, the same dict bent; up,
     by name (links, 3), which way the back of each bone looks, nails and creases by it; off, by name how far each link lies off the mesh, the thumb's off mesh or fingers, below 0 in it;
-    was, the same before; bend, by name the degrees of each joint; palm, how far the bones from wrist to knuckles lie off; told."""
+    skin: your own mesh of the hand as joints= has it, open; o.skin is it closed: each joint bends round as thick as it is, no flesh lost, a crease inside, the bone's head outside. was, the same before; bend, by name the degrees of each joint; palm, how far the bones from wrist to knuckles lie off; told."""
     J, keys, _ = _jointed("grasp", joints)
     given = {k: np.atleast_2d(np.asarray(x, np.float64)) for k, x in joints.items()}
     named = {v: k for k, v in keys.items()}
@@ -9481,14 +9481,80 @@ def grasp(joints, r, on, limits=None, swing=None, press=.1):
         o.up[k] = a["up"][link:link + n - 1].astype(np.float64)
         o.bend[k] = o.bend[k] + bends[k]
         at, link = at + n, link + n - 1
-        least = o.off[k].min()
+        least, flat, full = o.off[k].min(), float(a["flat"].reshape(-1)[i]), o.bend[k] > np.add(asks[i]["hi"], bends[k]) - 1
         if (o.off[k][1:].min() if asks[i]["over"] and n > 2 else least) > .5 * thick.max():
-            o.told.append(f"grasp: {k} does not reach it: {o.off[k].min() if n < 3 else o.off[k][1:].min():.3g} off where it comes nearest. Fix: the hand or root nearer, or higher limits=")
+            o.told.append(f"grasp: {k} does not reach it: {_mm(o.off[k].min() if n < 3 else o.off[k][1:].min())} off where it comes nearest. Fix: the hand or root nearer, or higher limits=")
+        elif asks[i]["over"] and n > 2 and flat > .6 * thick[-1]:
+            o.told.append(f"grasp: {k} does not close: its pad stands {_mm(flat)} off what it would press. Fix: its root nearer, or longer bones")
+        elif n > 2 and not asks[i]["over"] and o.off[k][-1] > .8 * thick[-2:].mean():
+            o.told.append(f"grasp: {k} does not close: its last bone stands {_mm(o.off[k][-1])} off" + (f", joint {1 + int(np.argmax(full[1:]))} bent as far as it goes" if full[1:].any() else "") + ". Fix: the hand nearer, or what it holds thicker there")
         if least < -.4 * thick.max():
-            o.told.append(f"grasp: {k} still lies {-least:.3g} deep in it. Fix: its root further off")
+            o.told.append(f"grasp: {k} still lies {_mm(-least)} deep in it. Fix: its root further off")
+    o.skin = None if skin is None else _closed(skin, J, named, {k: _f64(x["at"]) for k, x in zip(chains, asks)}, {k: (_f64(x["r"]), _f64(x["hinge"])) for k, x in zip(chains, asks)}, o)
     if o.told:
         _shown({"wrong": o.told})
     return o
+
+
+def _mm(x):
+    return f"{x * 1000:.1f} mm" if abs(x) < .1 else f"{x:.3g} m"
+
+
+def _partly(R, much):
+    """Turns (n, 3, 3) by `much` (n,) of what the turn R is."""
+    c = np.clip((np.trace(R) - 1) / 2, -1, 1)
+    ax, by = _f64([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]]), float(np.arccos(c))
+    if np.linalg.norm(ax) < 1e-9:
+        return np.broadcast_to(np.eye(3), (len(much), 3, 3))
+    x, y, z = ax / np.linalg.norm(ax)
+    K = _f64([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + np.sin(by * much)[:, None, None] * K + (1 - np.cos(by * much))[:, None, None] * (K @ K)
+
+
+def _closed(m, J, named, at, flesh_, o):
+    """The maker's mesh m, open as the chains `at` are, bent as grasp bent them. Each point turns about every joint before it, by the share of the joint's turn that is done where it lies along
+    the limb: a bend round the bone's middle, in which what is pressed together inside is what is drawn out outside."""
+    v, near, went = _f64(m.v), [], []
+    for k, p in at.items():
+        (r, hinge), q, (kind, side) = flesh_[k], o.joints[k], named.get(k, (None, ""))
+        root = J["wrist", side][0] if kind in _FINGERS[:4] and ("wrist", side) in J else None
+        d, e = (np.stack([_way(x) for x in np.diff(y, axis=0)]) for y in (p, q))
+        back = np.stack([-_way(np.cross(h, x)) for h, x in zip(hinge, d)])
+        turn = [np.stack([x, u, np.cross(x, u)], 1) @ np.stack([y, w, np.cross(y, w)]) for x, u, y, w in zip(e, o.up[k], d, back)]
+        line, thick = (p, r) if root is None else (np.vstack([root, p]), np.r_[r[0], r])
+        off = np.full(len(v), np.inf)
+        for a, b, s, t in zip(line, line[1:], thick, thick[1:]):
+            u = np.clip((v - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+            off = np.minimum(off, np.linalg.norm(v - a - u[:, None] * (b - a), axis=1) - s - (t - s) * u)
+        x = v.copy()
+        for i in reversed(range(len(d))):
+            R = turn[i] if not i else turn[i - 1].T @ turn[i]
+            by = float(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
+            if by < 1e-3:
+                continue
+            was = d[i - 1] if i else _way(p[0] - root) if root is not None else d[0]
+            over, c = _way(was + d[i]), v - p[i]
+            wide = r[i] * max(.7, by)
+            t = c @ over
+            s = np.clip(t / wide / 2 + .5, 0, 1)
+            if i or root is not None:
+                # Inside the skin folds in at the joint and swells on both sides of it, outside the head of the bone stands out.
+                up = _way(back[i] - over * (back[i] @ over))
+                side_ = np.cross(over, up)
+                out = c - np.outer(t, over)
+                w = np.linalg.norm(out, axis=1)
+                out = out / np.maximum(w, 1e-12)[:, None]
+                h, n_ = out @ up, t / r[i]
+                much = min(by / 1.4, 1) * r[i] * (.3 if not i else 1) * np.clip(1.6 - w / r[i], 0, 1) * np.clip(2 * w / r[i], 0, 1)
+                inner, outer = np.clip(-h * 1.6 - .2, 0, 1), np.clip(h * 1.4 - .2, 0, 1)
+                rise = inner * (.05 * np.exp(-((np.abs(n_) - .38) / .2) ** 2) - .16 * np.exp(-(n_ / .1) ** 2)) + outer * .07 * np.exp(-(n_ / .45) ** 2) * (1 - .35 * np.exp(-((out @ side_) / .22) ** 2))
+                x = x + out * (rise * much)[:, None]
+            x = p[i] + np.einsum("nij,nj->ni", _partly(R, s * s * (3 - 2 * s)), x - p[i])
+        near.append(off / r.mean())
+        went.append(x)
+    near = np.stack(near)
+    w = np.exp(-(near - near.min(0)) / .12)
+    return m.copy(v=(np.einsum("cn,cni->ni", w, np.stack(went)) / w.sum(0)[:, None]).astype(np.float32), n=None, t=None)
 
 
 def _most(j, w):
