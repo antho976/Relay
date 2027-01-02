@@ -363,10 +363,70 @@ static int apart(const BakeProof *p, const BakePictures *these, uint32_t fa, siz
     for (int c = 0; c < 3; c++) { const int d = (int)(fabsf(way[0].c[c] - way[1].c[c]) * 127.5f); if (d > far) far = d; }
     return far;
 }
+/// What a few rows of the picture have of it, and all of them together.
+typedef struct { Spotted marks; double all, rim; int most_, least_; const char *of; } Roomed;
+LIST(Roomed, Roomeds);
+typedef struct { const BakeProof *p; const BakePictures *these; const Floats *wides; const Ids *f; const Laids *lie; Mem *own; int want; Roomeds out; } Rooming;
+enum { ROOM_SHOWS = 40, ROOM_ROWS = 32 };
+/// Pixels with only their own piece as far as is looked have nothing to tell, and nearly all are such: how many rows down from each are its piece's alone,
+/// `want` to both sides, is known from the row below, and only the others look at each pixel round them.
+static void room_rows(void *of, size_t from, size_t to) {
+    Rooming *w = of;
+    const BakeProof *p = w->p;
+    const size_t side = p->side, want = (size_t)w->want, rows = (to + want < side ? to + want : side) - from;
+    const Ids *f = w->f;
+    Roomed *o = &AT(w->out, from / ROOM_ROWS);
+    *o = (Roomed){.least_ = w->want, .of = ""};
+    Mem here;
+    mem_open(&here);
+    Ids piece = {0}, down = {0};
+    SIZED(&here, piece, rows * side);
+    SIZED(&here, down, rows * side);
+    FILL(down, 0);
+    for (size_t i = 0; i < piece.n; i++) { const uint32_t a = AT(*f, from * side + i); piece.p[i] = a == NONE ? NONE : AT(p->model->layout->piece, a); }
+    for (size_t r = rows; r-- > 0;) {
+        const uint32_t *q = SPAN(piece, r * side, side), *under = r + 1 < rows ? SPAN(piece, (r + 1) * side, side) : NULL, *deep = under ? SPAN(down, (r + 1) * side, side) : NULL;
+        uint32_t *d = SPAN(down, r * side, side);
+        for (size_t x = 0, end; x < side; x = end) {
+            for (end = x + 1; end < side && q[end] == q[x]; end++) { }
+            const size_t last = end == side ? side : end > want ? end - want : 0;
+            for (size_t i = x ? x + want : 0; i < last; i++) d[i] = under ? (under[i] != q[i] ? 0 : deep[i] < want ? deep[i] : (uint32_t)want) + 1 : from + rows == side ? (uint32_t)want + 1 : 1;
+        }
+    }
+    for (size_t y = from; y < to; y++) for (size_t x = 0; x < side; x++) {
+        const uint32_t a = f->p[y * side + x];
+        if (a == NONE || AT(down, (y - from) * side + x) > want || !bake_high_laid(p->high, p->model->part ? p->model->part[a] : 0)) continue;
+        const uint32_t pa = AT(p->model->layout->piece, a);
+        bool edge = false;
+        int near = w->want + 1;
+        uint32_t other = NONE;
+        for (int dy = 0; dy <= w->want; dy++) for (int dx = -w->want; dx <= w->want; dx++) {
+            if ((!dy && dx <= 0) || (dx < 0 && x < (size_t)-dx) || y + (size_t)dy >= side || (dx > 0 && x + (size_t)dx >= side)) continue;
+            const uint32_t b = f->p[(y + (size_t)dy) * side + (size_t)((int64_t)x + dx)];
+            if (b == NONE) { edge |= dy + abs(dx) == 1; continue; }
+            if (AT(p->model->layout->piece, b) == pa) continue;
+            edge = true;
+            const int far = (dy > abs(dx) ? dy : abs(dx)) - 1;
+            if (far < near) { near = far; other = (uint32_t)((y + (size_t)dy) * side + (size_t)((int64_t)x + dx)); }
+        }
+        if (edge) o->rim += 1.;
+        if (other == NONE || near >= w->want || shared_strip(AT(*w->lie, pa).of, AT(*w->lie, AT(p->model->layout->piece, f->p[other])).of)) continue;
+        const Spot s = bake_spot(p->model, a, side, (float)x + .5f, (float)y + .5f, true, NULL), other_ = bake_spot(p->model, f->p[other], side, (float)(other % side) + .5f, (float)(other / side) + .5f, true, NULL);
+        // Two that lie side by side on the thing too have the same to show, or a hard edge between them, which is told as that.
+        if (len(sub(s.p, other_.p)) < AT(*w->wides, a) * (float)(near + 2) * 2.f) continue;
+        const char *is = "";
+        const int differs = apart(p, w->these, a, y * side + x, f->p[other], other, &is);
+        if (differs < ROOM_SHOWS) continue;
+        if (differs > o->most_) { o->most_ = differs; o->of = is; }
+        if (near < o->least_) o->least_ = near;
+        o->all += 1.;
+        PUSH(w->own, o->marks, ((OneSpot){s.p, AT(*w->wides, a), 0.f}));
+    }
+    mem_close(&here);
+}
 /// Pieces of the maker's own layout too near each other: a colour of one gets into the other as soon as the picture is made smaller, a hand's breadth from the eye. Pieces may touch on
 /// purpose: where the picture goes on over the line as it was, or as good as, there is nothing to see.
 static void room_told(Telling *t, Mem *own, const Floats *wides, float size, const BakePictures *these, unsigned threads) {
-    enum { SHOWS = 40 };
     const BakeProof *p = t->p;
     // What unwrap() advises where its pieces are many is this (crowded() of door/lay.c).
     const int want = p->side / 512 > 2 ? (int)(p->side / 512) : 2;
@@ -376,39 +436,20 @@ static void room_told(Telling *t, Mem *own, const Floats *wides, float size, con
     size_t used = 0;
     for (size_t i = 0; i < f.n; i++) used += f.p[i] != NONE;
     if (twice > used + used / 2) return;                    // many things over one picture
+    Rooming w = {p, these, wides, &f, &lie, own, want, {0}};
+    SIZED(own, w.out, (p->side + ROOM_ROWS - 1) / ROOM_ROWS);
+    share(p->side, ROOM_ROWS, threads, room_rows, &w);
     Spotted marks = {0};
-    int least_ = want;
+    int least_ = want, most_ = 0;
     double all = 0., rim = 0.;
-    int most_ = 0;
     const char *of = "";
-    for (size_t y = 0; y < p->side; y++) for (size_t x = 0; x < p->side; x++) {
-        const uint32_t a = f.p[y * p->side + x];
-        if (a == NONE || !bake_high_laid(p->high, p->model->part ? p->model->part[a] : 0)) continue;
-        const uint32_t pa = AT(p->model->layout->piece, a);
-        bool edge = false;
-        int near = want + 1;
-        uint32_t other = NONE;
-        for (int dy = 0; dy <= want; dy++) for (int dx = -want; dx <= want; dx++) {
-            if ((!dy && dx <= 0) || (dx < 0 && x < (size_t)-dx) || y + (size_t)dy >= p->side || (dx > 0 && x + (size_t)dx >= p->side)) continue;
-            const uint32_t b = f.p[(y + (size_t)dy) * p->side + (size_t)((int64_t)x + dx)];
-            if (b == NONE) { edge |= dy + abs(dx) == 1; continue; }
-            if (AT(p->model->layout->piece, b) == pa) continue;
-            edge = true;
-            const int far = (dy > abs(dx) ? dy : abs(dx)) - 1;
-            if (far < near) { near = far; other = (uint32_t)((y + (size_t)dy) * p->side + (size_t)((int64_t)x + dx)); }
-        }
-        if (edge) rim += 1.;
-        if (other == NONE || near >= want || shared_strip(AT(lie, pa).of, AT(lie, AT(p->model->layout->piece, f.p[other])).of)) continue;
-        const Spot s = bake_spot(p->model, a, p->side, (float)x + .5f, (float)y + .5f, true, NULL), o = bake_spot(p->model, f.p[other], p->side, (float)(other % p->side) + .5f, (float)(other / p->side) + .5f, true, NULL);
-        // Two that lie side by side on the thing too have the same to show, or a hard edge between them, which is told as that.
-        if (len(sub(s.p, o.p)) < AT(*wides, a) * (float)(near + 2) * 2.f) continue;
-        const char *is = "";
-        const int differs = apart(p, these, a, y * p->side + x, f.p[other], other, &is);
-        if (differs < SHOWS) continue;
-        if (differs > most_) { most_ = differs; of = is; }
-        if (near < least_) least_ = near;
-        all += 1.;
-        PUSH(own, marks, ((OneSpot){s.p, AT(*wides, a), 0.f}));
+    for (size_t i = 0; i < w.out.n; i++) {
+        const Roomed *o = &AT(w.out, i);
+        for (size_t k = 0; k < o->marks.n; k++) PUSH(own, marks, AT(o->marks, k));
+        if (o->most_ > most_) { most_ = o->most_; of = o->of; }
+        if (o->least_ < least_) least_ = o->least_;
+        all += o->all;
+        rim += o->rim;
     }
     // A few where a side runs steeply off are no more to be seen than its own last pixels.
     if (all < 12. || all < rim * .15) return;

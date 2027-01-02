@@ -1,6 +1,7 @@
 // A maker's file as a cloth, and the same file again with its points elsewhere: all else in it, its order, its UVs, its pictures, stays byte for byte.
 // Outside files: every place they name is held against what there is.
 #include "drape/in.h"
+#include "file/flate.h"
 #include "file/json.h"
 #include "model/npz.h"
 #include "other/miniz_ask.h"
@@ -83,7 +84,11 @@ static void zipped(ZipOut *z, const void *name, size_t name_n, size_t how, uint3
     bytes_put(z->m, &z->out, p, packed);
     z->n++;
 }
-static void put_array(ZipOut *z, const void *name, size_t name_n, Bytes b) { zipped(z, name, name_n, 0, (uint32_t)mz_crc32(MZ_CRC32_INIT, b.p, b.n), b.p, b.n, b.n); }
+static void put_array(ZipOut *z, const void *name, size_t name_n, Bytes b) {
+    Crc sums;
+    crc_open(&sums);
+    zipped(z, name, name_n, 0, file_crc(&sums, 0, b.p, b.n), b.p, b.n, b.n);
+}
 static Why ended(ZipOut *z, Bytes *out) {
     Mem *m = z->m;
     const size_t list = z->out.n;

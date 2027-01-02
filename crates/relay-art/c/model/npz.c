@@ -1,6 +1,7 @@
 // A mesh as numpy writes it, `np.savez("raw.npz", v=V, f=F, c=C)`: a zip of arrays, each a line of text and its numbers. It becomes the .glb it would have
 // been, so that whatever reads one reads this. Points as the recipe has them (metres, Z up); colours as a screen has them, by point.
 #include "model/npz.h"
+#include "file/flate.h"
 #include "file/json.h"
 #include "solid/in.h"
 #include "other/miniz_ask.h"
@@ -133,6 +134,8 @@ Bytes import_npz_of(Mem *m, const ImportArray *of, size_t n) {
     if (all > (size_t)3 << 30) give_up("arrays of over 3 GB");
     (void)bytes_more(m, &out, all);
     out.n = 0;
+    Crc sums;
+    crc_open(&sums);
     for (size_t i = 0; i < n; i++) {
         const ImportArray *a = &of[i];
         const size_t size = a->rows * a->deep * a->each * a->size, from = out.n;
@@ -146,7 +149,7 @@ Bytes import_npz_of(Mem *m, const ImportArray *of, size_t n) {
         bytes_put(m, &top, head, strlen(head));
         while (top.n < wide_ - 1) PUSH(m, top, ' ');
         PUSH(m, top, '\n');
-        const uint32_t sum = (uint32_t)mz_crc32(mz_crc32(MZ_CRC32_INIT, top.p, top.n), a->p, size);
+        const uint32_t sum = file_crc(&sums, file_crc(&sums, 0, top.p, top.n), a->p, size);
         in32(m, &out, 0x04034b50);
         entry(m, &out, name, sum, top.n + size);
         bytes_put(m, &out, name, strlen(name));
