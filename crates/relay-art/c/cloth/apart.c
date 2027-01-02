@@ -16,7 +16,14 @@ typedef float P4 __attribute__((vector_size(16), aligned(4)));
 typedef struct { P4 lo, hi; } Room;
 typedef struct { uint32_t at, n; } Run;
 typedef struct { uint32_t c[3]; } Cell;
-LIST(Cell, Cells);
+typedef struct { uint32_t c, part, at, n; } Used;     // a cell with more than one face in it: which one, and where those are in its part's `held`
+typedef struct { Cell lo, hi; } Cover;
+LIST(Cover, Covers);
+LIST(Used, Useds);
+LIST(uint64_t, Bits);
+/// The cells of rows `from` to `to`, which one thread fills, with the faces that are in any of them. `filled`, `asked`: one bit a cell, a face is in it, and one that is looked at anew is.
+typedef struct { size_t from, to; Useds used; Ids held, faces; Bits filled, asked; } Share;
+LIST(Share, Shares);
 LIST(Pair, Pairs);
 LIST(Met, Mets);
 LIST(Room, Rooms);
@@ -42,8 +49,10 @@ struct Apart {
     Ids soon; double soon_for;
     // What a look or a step needs for itself, kept so it is not asked for again.
     Rooms boxes, edge_boxes, point_boxes;
-    Cells first;                  // of each face's box
-    Ids start, put, held, used, counts;
+    Covers covers;                // from which cell to which each face's box is
+    Useds used;
+    Shares shares;
+    Ids put, rows, counts;        // `put`: of each cell there is, all 0 between two looks; `rows`: how many faces begin in each row of cells
     Heaps heaps;
     PierceHeaps cuts;
     Flags old, some, will;
@@ -249,8 +258,14 @@ static void box_edges(void *of, size_t from, size_t to) {
     for (size_t e = from; e < to; e++) AT(l->a->edge_boxes, e) = round_points(l->a, AT(l->a->edges, e).v, 2);
 }
 
-static void cell_of(const Looking *l, P4 p, size_t out[3]) {
-    for (int k = 0; k < 3; k++) { size_t c = place(((double)p[k] - l->lo.c[k]) / l->cell); out[k] = c < l->size[k] - 1 ? c : l->size[k] - 1; }
+static Cell cell_of(const Looking *l, P4 p) {
+    Cell out;
+    for (int k = 0; k < 3; k++) { size_t c = place(((double)p[k] - l->lo.c[k]) / l->cell); out.c[k] = (uint32_t)(c < l->size[k] - 1 ? c : l->size[k] - 1); }
+    return out;
+}
+static void covered(void *of, size_t from, size_t to) {
+    Looking *l = of;
+    for (size_t t = from; t < to; t++) { const Room r = AT(l->a->boxes, t); AT(l->a->covers, t) = (Cover){cell_of(l, r.lo), cell_of(l, r.hi)}; }
 }
 static inline size_t key(const Looking *l, size_t i, size_t j, size_t k) { return (i * l->size[1] + j) * l->size[2] + k; }
 
@@ -281,6 +296,12 @@ static void two_faces(const Looking *l, uint32_t s, uint32_t t, Pairs *out) {
         }
     }
     Tri es = AT(a->edges_of, s), et = AT(a->edges_of, t);
+    // An edge that is clear of the other face is clear of its edges.
+    const Room *whole = &AT(a->boxes, s), *other = &AT(a->boxes, t);
+    for (int k = 0; k < 3; k++) {
+        if (es.v[k] != NONE && clear_of(&AT(a->edge_boxes, es.v[k]), other)) es.v[k] = NONE;
+        if (et.v[k] != NONE && clear_of(&AT(a->edge_boxes, et.v[k]), whole)) et.v[k] = NONE;
+    }
     for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
         uint32_t e = es.v[i], o = et.v[j];
         if (e == NONE || o == NONE || clear_of(&AT(a->edge_boxes, e), &AT(a->edge_boxes, o))) continue;
@@ -320,32 +341,66 @@ static void through_faces(const Looking *l, uint32_t s, uint32_t t, Pierceds *ou
     }
 }
 
+/// The boxes of the faces in one cell, a number of each side by side, and the first cell of each: BESIDE of them are held against one at once.
+enum { BESIDE = 8, IN_ONE = 256 };
+typedef struct { float lo[3][IN_ONE], hi[3][IN_ONE]; } Beside;
+static inline unsigned near_ones(const Beside *b, const Room *p, size_t from) {
+#ifdef __AVX__
+    __m256 off = _mm256_setzero_ps();
+    for (int k = 0; k < 3; k++) {
+        off = _mm256_or_ps(off, _mm256_cmp_ps(_mm256_set1_ps(p->lo[k]), _mm256_loadu_ps(&SPOT(b->hi[k], from)), _CMP_GT_OQ));
+        off = _mm256_or_ps(off, _mm256_cmp_ps(_mm256_loadu_ps(&SPOT(b->lo[k], from)), _mm256_set1_ps(p->hi[k]), _CMP_GT_OQ));
+    }
+    return ~(unsigned)_mm256_movemask_ps(off) & 0xffu;
+#else
+    unsigned on = 0;
+    for (size_t i = 0; i < BESIDE; i++) {
+        bool off = false;
+        for (int k = 0; k < 3; k++) off |= p->lo[k] > SPOT(b->hi[k], from + i) || SPOT(b->lo[k], from + i) > p->hi[k];
+        on |= (unsigned)!off << i;
+    }
+    return on;
+#endif
+}
 static void in_cells(void *of, size_t from, size_t to) {
     Looking *l = of;
     Apart *a = l->a;
     Pairs *out = l->cuts ? NULL : &AT(a->heaps, from / CELLS);
     Pierceds *cuts = l->cuts ? &AT(a->cuts, from / CELLS) : NULL;
     if (out) out->n = 0; else cuts->n = 0;
+    Beside b;
     for (size_t u = from; u < to; u++) {
-        size_t c = AT(a->used, u), i0 = AT(a->start, c), i1 = AT(a->start, c + 1);
-        for (size_t i = i0; i < i1; i++) {
-            const uint32_t s = AT(a->held, i);
+        const Used w = AT(a->used, u);
+        const uint32_t *faces = SPAN(AT(a->shares, w.part).held, w.at, w.n);
+        const bool few = w.n <= IN_ONE;
+        for (size_t i = 0; i < w.n && few; i++) { const Room *p = &AT(a->boxes, faces[i]); for (int k = 0; k < 3; k++) { b.lo[k][i] = p->lo[k]; b.hi[k][i] = p->hi[k]; } }
+        for (size_t i = w.n; i < w.n + BESIDE && i < IN_ONE && few; i++) for (int k = 0; k < 3; k++) { b.lo[k][i] = INFINITY; b.hi[k][i] = -INFINITY; }
+        for (size_t i = 0; i < w.n; i++) {
+            const uint32_t s = faces[i];
             // Of a part: each of its faces against all, and two of them once.
             if (l->part && !AT(a->some, s)) continue;
             const bool still = s >= a->still;                  // those come last in every cell
-            const Cell *g = &AT(a->first, s);
+            const Cell *g = &AT(a->covers, s).lo;
             const Room *p = &AT(a->boxes, s);
-            for (size_t j = l->part ? i0 : i + 1; j < i1; j++) {
-            const uint32_t t = AT(a->held, j);
-            if (still && t >= a->still) break;
-            if (j <= i && (j == i || AT(a->some, t))) continue;
-            if (clear_of(p, &AT(a->boxes, t))) continue;
-            // Of all the cells both are in, only the first.
-            const Cell *h = &AT(a->first, t);
-            #define LATER(k) (g->c[k] > h->c[k] ? g->c[k] : h->c[k])
-            if (key(l, LATER(0), LATER(1), LATER(2)) != c) continue;
-            #undef LATER
-            if (out) two_faces(l, s, t, out); else through_faces(l, s, t, cuts);
+            for (size_t j = l->part ? 0 : i + 1; j < w.n;) {
+                // Those of the next few whose boxes touch its own, one after another.
+                const size_t first = j - j % BESIDE, next = first + BESIDE;
+                unsigned on = few ? near_ones(&b, p, first) >> (j - first) << (j - first) : 0;
+                for (size_t k = j; k < next && k < w.n && !few; k++) on |= (unsigned)!clear_of(p, &AT(a->boxes, faces[k])) << (k - first);
+                j = next;
+                for (; on; on &= on - 1) {
+                    const size_t k = first + (size_t)__builtin_ctz(on);
+                    if (k >= w.n) break;
+                    const uint32_t t = faces[k];
+                    if (still && t >= a->still) { j = w.n; break; }
+                    if (k <= i && (k == i || AT(a->some, t))) continue;
+                    // Of all the cells both are in, only the first.
+                    const Cell *h = &AT(a->covers, t).lo;
+                    #define LATER(k) (g->c[k] > h->c[k] ? g->c[k] : h->c[k])
+                    if (key(l, LATER(0), LATER(1), LATER(2)) != w.c) continue;
+                    #undef LATER
+                    if (out) two_faces(l, s, t, out); else through_faces(l, s, t, cuts);
+                }
             }
         }
     }
@@ -357,6 +412,69 @@ static D3 mean(D3s x) {
     return dmul(s, 1. / (double)(x.n ? x.n : 1));
 }
 
+enum { SHARES = 16 };
+static void filled(void *of, size_t from, size_t to) {
+    const Looking *l = of;
+    Apart *a = l->a;
+    for (size_t part = from; part < to; part++) {
+        Share *q = &AT(a->shares, part);
+        const size_t wide = l->size[1], deep = l->size[2], first = q->from * deep, words = ((q->to - q->from) * deep + 63) / 64;
+        q->used.n = 0;
+        q->held.n = 0;
+        // Few of the cells have anything in them: only those are gone over, by a bit of each.
+        SIZED(a->mem, q->filled, words);
+        FILL(q->filled, 0);
+        if (l->part) { SIZED(a->mem, q->asked, words); FILL(q->asked, 0); }
+        #define EACH_CELL(t, run) do { \
+            const Cover *v_ = &AT(a->covers, t); \
+            const size_t j0_ = v_->lo.c[1], j1_ = v_->hi.c[1]; \
+            if (v_->lo.c[0] * wide + j0_ >= q->to || v_->hi.c[0] * wide + j1_ < q->from) break; \
+            for (size_t i_ = v_->lo.c[0]; i_ <= v_->hi.c[0]; i_++) for (size_t r_ = i_ * wide + j0_; r_ <= i_ * wide + j1_; r_++) { \
+                if (r_ < q->from || r_ >= q->to) continue; \
+                for (size_t c = r_ * deep + v_->lo.c[2]; c <= r_ * deep + v_->hi.c[2]; c++) { run } \
+            } \
+        } while (0)
+        // Of a part only the cells with any of it: in the others nothing is asked, and most of the rest of the faces are in none of those.
+        if (l->part) for (size_t t = 0; t < a->covers.n; t++) if (AT(a->some, t)) EACH_CELL(t, { const size_t b = c - first; AT(q->asked, b / 64) |= 1ull << b % 64; });
+        SIZED(a->mem, q->faces, a->covers.n);
+        size_t many_ = 0;
+        for (size_t t = 0; t < a->covers.n; t++) {
+            bool in = false;
+            EACH_CELL(t, {
+                const size_t b = c - first;
+                if (l->part && !(AT(q->asked, b / 64) >> b % 64 & 1)) continue;
+                AT(a->put, c)++;
+                AT(q->filled, b / 64) |= 1ull << b % 64;
+                in = true;
+            });
+            if (in) AT(q->faces, many_++) = (uint32_t)t;
+        }
+        q->faces.n = many_;
+        uint32_t sum = 0;
+        for (size_t w = 0; w < words; w++) for (uint64_t left = AT(q->filled, w); left; left &= left - 1) {
+            const size_t b = w * 64 + (size_t)__builtin_ctzll(left);
+            uint32_t *put = &AT(a->put, first + b);
+            const uint32_t many = *put;
+            if (many < 2) { *put = NONE; continue; }
+            PUSH(a->mem, q->used, ((Used){(uint32_t)(first + b), (uint32_t)part, sum, many}));
+            *put = sum;
+            sum += many;
+        }
+        SIZED(a->mem, q->held, sum);
+        for (size_t i = 0; i < many_; i++) {
+            const uint32_t t = AT(q->faces, i);
+            EACH_CELL(t, {
+                const size_t b = c - first;
+                uint32_t *put = &AT(a->put, c);
+                if (*put == NONE || (l->part && !(AT(q->asked, b / 64) >> b % 64 & 1))) continue;
+                AT(q->held, *put) = t;
+                ++*put;
+            });
+        }
+        #undef EACH_CELL
+        for (size_t w = 0; w < words; w++) for (uint64_t left = AT(q->filled, w); left; left &= left - 1) AT(a->put, first + w * 64 + (size_t)__builtin_ctzll(left)) = 0;
+    }
+}
 /// Every face with its box put in the cells it is in, and the cells there is more than one in told in `used`.
 static bool in_boxes(Looking *of) {
     Looking l = *of;
@@ -386,27 +504,30 @@ static bool in_boxes(Looking *of) {
             // Nothing that is a cloth has so many: what has burst may.
             if (!(l.cell > 0.) || !(l.cell < 1e6) || l.size[k] > 1u << 30 || __builtin_mul_overflow(cells, l.size[k], &cells) || cells > 1u << 30) return false;
         }
-        SIZED(mem, a->start, cells + 1);
-        FILL(a->start, 0);
-        SIZED(mem, a->first, a->boxes.n);
-        for (int pass = 0; pass < 2; pass++) {
-            for (size_t t = 0; t < a->boxes.n; t++) {
-                size_t p[3], q[3];
-                cell_of(&l, AT(a->boxes, t).lo, p);
-                cell_of(&l, AT(a->boxes, t).hi, q);
-                AT(a->first, t) = (Cell){{(uint32_t)p[0], (uint32_t)p[1], (uint32_t)p[2]}};
-                for (size_t i = p[0]; i <= q[0]; i++) for (size_t j = p[1]; j <= q[1]; j++) for (size_t k = p[2]; k <= q[2]; k++) {
-                    size_t c = key(&l, i, j, k);
-                    if (!pass) AT(a->start, c + 1)++; else AT(a->held, AT(a->put, c)++) = (uint32_t)t;
-                }
-            }
-            if (pass) break;
-            for (size_t i = 1; i < a->start.n; i++) AT(a->start, i) += AT(a->start, i - 1);
-            SIZED(mem, a->put, a->start.n);
-            memcpy(a->put.p, a->start.p, a->start.n * sizeof *a->start.p);
-            SIZED(mem, a->held, AT(a->start, cells));
+        SIZED(mem, a->covers, a->boxes.n);
+        share(a->boxes.n, MANY, a->threads, covered, &l);
+        const size_t had = a->put.n, rows = l.size[0] * l.size[1];
+        if (had < cells) { SIZED(mem, a->put, cells); memset(a->put.p + had, 0, (cells - had) * sizeof *a->put.p); }
+        // Each thread has some rows of cells to itself, with about as many faces in them as the others have: whichever way they are cut, the list is the same.
+        SIZED(mem, a->rows, rows);
+        FILL(a->rows, 0);
+        for (size_t t = 0; t < a->covers.n; t++) { const Cell *q = &AT(a->covers, t).lo; AT(a->rows, q->c[0] * l.size[1] + q->c[1])++; }
+        const size_t parts = a->threads < 2 || a->boxes.n < MANY ? 1 : a->threads < SHARES ? a->threads : SHARES;
+        while (a->shares.n < SHARES) PUSH(mem, a->shares, (Share){0});
+        size_t row = 0, sum = 0;
+        for (size_t i = 0; i < parts; i++) {
+            Share *q = &AT(a->shares, i);
+            q->from = row;
+            while (row < rows && (i + 1 == parts || sum < a->boxes.n * (i + 1) / parts)) sum += AT(a->rows, row++);
+            q->to = row;
         }
-        for (size_t c = 0; c < cells; c++) if (AT(a->start, c + 1) > AT(a->start, c) + 1) PUSH(mem, a->used, (uint32_t)c);
+        share(parts, 1, a->threads, filled, &l);
+        for (size_t i = 0; i < parts; i++) {
+            const Useds one = AT(a->shares, i).used;
+            const size_t n = a->used.n;
+            SIZED(mem, a->used, n + one.n);
+            if (one.n) memcpy(&AT(a->used, n), one.p, one.n * sizeof *one.p);
+        }
     }
     *of = l;
     return true;
@@ -544,6 +665,14 @@ static double from_plane(const Pair *p, const Meet *m, int k, int i, D3s was, D3
     return ddot(dsub(AT(x, p->v[i]), c), m->n) * (i < k ? 1. : -1.);
 }
 
+static void faces_went(void *of, size_t from, size_t to) {
+    Apart *a = of;
+    for (size_t t = from; t < to; t++) { const Tri f = AT(a->tris, t); AT(a->face_went, t) += most(most(AT(a->by, f.v[0]), AT(a->by, f.v[1])), AT(a->by, f.v[2])); }
+}
+static void edges_went(void *of, size_t from, size_t to) {
+    Apart *a = of;
+    for (size_t e = from; e < to; e++) { const Edge f = AT(a->edges, e); AT(a->edge_went, e) += most(AT(a->by, f.v[0]), AT(a->by, f.v[1])); }
+}
 void apart_stop(Apart *a, D3s was, D3s x) {
     double far = (a->still < SIZE_MAX ? least(a->apart, a->off) : a->apart) * 0.45;
     for (size_t v = 0; v < x.n; v++) {
@@ -588,8 +717,8 @@ void apart_stop(Apart *a, D3s was, D3s x) {
         top = most(top, by);
     }
     a->soon_for -= top * 2.;
-    for (size_t t = 0; t < a->tris.n; t++) { Tri f = AT(a->tris, t); AT(a->face_went, t) += most(most(AT(a->by, f.v[0]), AT(a->by, f.v[1])), AT(a->by, f.v[2])); }
-    for (size_t e = 0; e < a->edges.n; e++) { Edge f = AT(a->edges, e); AT(a->edge_went, e) += most(AT(a->by, f.v[0]), AT(a->by, f.v[1])); }
+    share(a->tris.n, MANY, a->threads, faces_went, a);
+    share(a->edges.n, MANY * 2, a->threads, edges_went, a);
 }
 
 bool apart_held(const Apart *a, uint32_t v) {
