@@ -121,6 +121,60 @@ for a, b in zip(furred.far([.5, .2]), bare.far([.5, .2])):
     told("bones or none, it is thinned the same", len(a.f) == len(b.f) and off(a.v, b.v) == 0)
     on = np.isin(np.arange(len(a.v)), a.f[a.mat == 0])
     told("its skin hangs as it did", off(a.weights[on].sum(1), np.ones(on.sum())) < 1e-5 and off((a.weights * (a.joints == 1)).sum(1)[on], np.clip(a.v[on, 2] / .1 + .5, 0, 1)) < 1e-4)
+# A body painted in many small charts: their seams do not hold its triangles, so its form stays, it has the number asked for, and the coat on it its share.
+def area(m, name):
+    t = m.v[m.f[m.mat == m.mats.index(name)]] if name in m.mats else np.zeros((1, 3, 3))
+    return float(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2)
+def solid_(m, name):
+    t = m.v[m.f[m.mat == m.mats.index(name)]].astype(float)
+    return abs(np.einsum("ni,ni->n", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
+many_ = ball(90, (.1, .1, .16), mat="Skin")
+t_ = many_.v[many_.f]
+cell_ = np.floor(t_.mean(1) / .012).astype(int)
+many_.uv = (((t_[..., :2] + t_[..., 1:]) * .8 + cell_[:, None, :2] * .037 + cell_[:, None, 2:] * .0113) % 1).astype(np.float32)
+coat_ = many_.strands("fur", length=.01, tris=12000)
+charts_ = many_ + coat_
+x, = charts_.far([.05])
+told("charts do not hold a body's triangles", .8 < len(x.f) / (.05 * len(charts_.f)) < 1.1, f"{len(x.f)} of {.05 * len(charts_.f):.0f}")
+told("nor is its coat starved for it, or its form lost", area(x, "Fur") > .6 * area(charts_, "Fur") and abs(solid_(x, "Skin") / solid_(charts_, "Skin") - 1) < .06, f"fur {area(x, 'Fur') / area(charts_, 'Fur'):.2f}, body {solid_(x, 'Skin') / solid_(charts_, 'Skin'):.3f}")
+# A box with its edges rounded is flat on its sides far off too: no side is shaded by what its corners were.
+fine_ = ra.solid.box((.3, .2, .2), bev=.008, mat="Tin").normals(sharp=50).unwrap(512)
+def flat_off(m):
+    t = m.v[m.f].astype(float)
+    w = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    l = np.linalg.norm(w, axis=1)
+    return float((np.degrees(np.arccos(np.clip(np.einsum("nkj,nj->nk", m.n, w / np.maximum(l, 1e-20)[:, None]), -1, 1))).mean(1) * l).sum() / l.sum())
+x, = fine_.far([24])
+told("a box far off is shaded flat", flat_off(x) < flat_off(fine_) + 8, f"{len(x.f)} triangles, {flat_off(x):.1f} degrees off its faces, near {flat_off(fine_):.1f}")
+# Whiskers, closed and thinner than a pixel, are each there at the first switch, of fewer triangles and as long; further off some are, and wider.
+def whisker(at, way, long_=.07, r=.00012, seg=6, rings=8):
+    s_, a_ = np.linspace(0, 1, rings), np.arange(seg) * 2 * np.pi / seg
+    way = np.float64(way) / np.linalg.norm(way)
+    x_ = np.cross(way, (0, 0, 1)); x_ /= np.linalg.norm(x_); y_ = np.cross(way, x_)
+    mid = np.float64(at) + way * s_[:, None] * long_ + np.float64([0, 0, -.012]) * s_[:, None] ** 2
+    v_ = np.concatenate([(mid[:, None] + (x_ * np.cos(a_)[:, None] + y_ * np.sin(a_)[:, None]) * r * (1 - .8 * s_[:, None, None])).reshape(-1, 3), mid[[0, -1]]])
+    f_ = [q for i in range(rings - 1) for k in range(seg) for a, b, c, d in [(i * seg + k, i * seg + (k + 1) % seg, (i + 1) * seg + (k + 1) % seg, (i + 1) * seg + k)] for q in ((a, b, c), (a, c, d))]
+    f_ += [(rings * seg, (k + 1) % seg, k) for k in range(seg)] + [(rings * seg + 1, (rings - 1) * seg + k, (rings - 1) * seg + (k + 1) % seg) for k in range(seg)]
+    m = ra.Mesh(np.float32(v_), f_, mat="Whisker")
+    m.uv = np.tile(np.float32([.5, .5]), (len(m.f), 3, 1))
+    return m
+whiskers_ = [whisker((.099 * np.cos(a), .099 * np.sin(a), z), (np.cos(a), np.sin(a), .1)) for a in np.linspace(-.9, .9, 8) for z in (-.02, 0, .02)]
+cat_ = many_.copy()
+for w in whiskers_:
+    cat_ = cat_ + w
+def long_ones(m):
+    f = np.unique(m.v.round(7), axis=0, return_inverse=True)[1].reshape(-1)[m.f[m.mat == m.mats.index("Whisker")]] if "Whisker" in m.mats else np.zeros((0, 3), int)
+    v_ = np.unique(m.v.round(7), axis=0)
+    of = np.arange(len(v_))
+    while True:
+        was = of.copy()
+        np.minimum.at(of, f, of[f].min(1, keepdims=True))
+        if (of == was).all():
+            break
+    return [float(np.linalg.norm(np.ptp(v_[f[of[f[:, 0]] == k].reshape(-1)], 0))) for k in np.unique(of[f])], len(f)
+(first_, n1), (last_, n3) = (long_ones(x) for x in cat_.far([.5, .05]))
+told("whiskers are there at the first switch", len(first_) == len(whiskers_) and min(first_) > .062 and n1 < .5 * sum(len(w.f) for w in whiskers_), f"{len(first_)} of {len(whiskers_)}, the shortest {min(first_, default=0):.3f} m, {n1} triangles")
+told("and some of them far off", len(last_) >= 6 and min(last_) > .055, f"{len(last_)}, the shortest {min(last_, default=0):.3f} m")
 raw = [open(f, "rb").read() for f in files]
 told("its far files have the shape", all(b'"smile"' in x for x in raw))
 s_ = a.carried(smile)

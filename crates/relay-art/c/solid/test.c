@@ -536,15 +536,24 @@ static bool far_off(unsigned threads) {
             for (int c = 0; c < 3; c++) PUSH(&m, uv, (V2){{((float)i + x[q][c]) / 120.f + (float)(i / 4) * .001f, ((float)j + y[q][c]) / 60.f + (float)(j / 4) * .002f}});
         }
     }
-    Mesh ball = mesh_of_tris(&m, at, tris), low[2];
+    Mesh ball = mesh_of_tris(&m, at, tris), low[3];
     Floats mark = {0};
     for (size_t i = 0; i < at.n; i++) PUSH(&m, mark, at.p[i].c[2] > 0.f ? 1.f : 0.f);
     set_f32(&m, &ball, "mark:edge", BY_POINT, mark);
     set_v2(&m, &ball, "uv", BY_CORNER, uv);
     const char *why = solid_fewer(&m, &ball, AIM, 0.f, &low[0]);
     if (!why) why = solid_fewer_far(&m, &ball, AIM, &low[1]);
-    const Report r = why ? (Report){0} : mesh_report(&low[1], threads);
-    const bool good = !why && faces_of(&low[0]) > AIM * 5 / 4 && faces_of(&low[1]) <= AIM * 5 / 4 && r.volume > .9 * 4.18879 * .008;
+    if (!why) why = solid_fewer_over(&m, &ball, AIM / 3, &low[2]);
+    const Report r = why ? (Report){0} : mesh_report(&low[1], threads), over = why ? (Report){0} : mesh_report(&low[2], threads);
+    // Over its seams, and each triangle has its picture from one piece of it: none shows what lies between two.
+    bool one_each = !why;
+    const Layer *y = why ? NULL : mesh_layer(&low[2], "uv");
+    for (size_t f = 0; y && f < faces_of(&low[2]); f++) for (size_t k = 0; k < 3; k++) {
+        const V2 p = AT(y->data.v2, f * 3 + k), q = AT(y->data.v2, f * 3 + (k + 1) % 3);
+        one_each &= fabsf(p.c[0] - q.c[0]) < 4.01f / 120.f && fabsf(p.c[1] - q.c[1]) < 4.01f / 60.f;
+    }
+    const bool good = y && one_each && faces_of(&low[0]) > AIM * 5 / 4 && faces_of(&low[1]) <= AIM * 5 / 4 && r.volume > .9 * 4.18879 * .008
+        && faces_of(&low[2]) <= AIM / 3 * 5 / 4 && over.volume > .85 * 4.18879 * .008;
     printf("a ball in many pieces, asked for %d: %zu, and as a smaller version %zu%s\n", AIM, why ? 0 : faces_of(&low[0]), why ? 0 : faces_of(&low[1]), good ? "" : "  WRONG");
     mem_close(&m);
     return good;

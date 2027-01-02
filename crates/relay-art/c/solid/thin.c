@@ -156,7 +156,7 @@ static void tie(Ids of, uint32_t to, uint32_t from) { uint32_t a = root(of, to),
 
 /// Where a seam went, a triangle may have a corner on each of two pieces of the picture, and all that lies between them there is drawn
 /// on it: a bit of dress across a cheek. Such a one is laid on one of its pieces, each corner where that piece comes nearest to it.
-typedef struct { const Mesh *t; V2s uv; Ids from, kept, of, torn, start, points; V2s laid; } Laying;
+typedef struct { const Mesh *t; V2s uv; Ids from, kept, of, torn, start, points; V2s laid; const Bvh *tree; Ids index; } Laying;
 typedef struct { float d; uint32_t i; } NearOne;
 static NearOne near_on(const Laying *w, uint32_t i, uint32_t piece) {
     NearOne best = {0.f, i};
@@ -171,12 +171,30 @@ static NearOne near_on(const Laying *w, uint32_t i, uint32_t piece) {
     }
     return best;
 }
+/// The piece of the picture that most of triangle `f` lies on, a little out of it: its corners are all at seams, and say nothing of a board but its edges.
+static uint32_t lies_on(const Laying *w, size_t f) {
+    static const float AT_[7][3] = {{1.f / 3.f, 1.f / 3.f, 1.f / 3.f}, {.7f, .15f, .15f}, {.15f, .7f, .15f}, {.15f, .15f, .7f}, {.45f, .45f, .1f}, {.1f, .45f, .45f}, {.45f, .1f, .45f}};
+    const Tri c = tri_in(w->kept, f);
+    V3 p[3];
+    for (int k = 0; k < 3; k++) p[k] = corner_at(w->t, AT(w->from, c.v[k]));
+    const V3 way = cross(sub(p[1], p[0]), sub(p[2], p[0])), out = mul(unit(way), sqrtf(len(way)) * .05f);
+    uint32_t is[7] = {0};
+    int best = -1, most_ = 0;
+    for (int i = 0; i < 7; i++) {
+        Near n;
+        is[i] = UINT32_MAX;
+        if (bvh_nearest(w->tree, add(add(add(mul(p[0], AT_[i][0]), mul(p[1], AT_[i][1])), mul(p[2], AT_[i][2])), out), FLT_MAX, &n)) is[i] = AT(w->of, AT(w->index, (size_t)n.tri * 3));
+    }
+    for (int i = 0; i < 7; i++) { int n = 0; for (int j = 0; j < 7; j++) n += is[i] == is[j] && is[i] != UINT32_MAX; if (n > most_) { most_ = n; best = i; } }
+    return best < 0 ? AT(w->of, c.v[0]) : is[best];
+}
 static void lay(void *of, size_t from, size_t to) {
     Laying *w = of;
     for (size_t x = from; x < to; x++) {
         Tri c = tri_in(w->kept, AT(w->torn, x)), best = {{0, 0, 0}};
         float least_far = 0.f;
-        for (int i = 0; i < 3; i++) {
+        if (w->tree) { const uint32_t on = lies_on(w, AT(w->torn, x)); for (int j = 0; j < 3; j++) best.v[j] = near_on(w, c.v[j], on).i; }
+        else for (int i = 0; i < 3; i++) {
             NearOne n[3];
             for (int j = 0; j < 3; j++) n[j] = near_on(w, c.v[j], AT(w->of, c.v[i]));
             float sum = -0.f + n[0].d + n[1].d + n[2].d;
@@ -185,7 +203,8 @@ static void lay(void *of, size_t from, size_t to) {
         for (size_t k = 0; k < 3; k++) AT(w->laid, x * 3 + k) = AT(w->uv, AT(w->from, best.v[k]));
     }
 }
-static void on_one_piece(Mem *mem, const Mesh *t, Points p, Ids kept, unsigned threads, Mesh *o) {
+/// `by_place`: on the piece most of it lies on, where else on the one its corners are nearest to.
+static void on_one_piece(Mem *mem, const Mesh *t, Points p, Ids kept, bool by_place, unsigned threads, Mesh *o) {
     const Layer *y = mesh_layer(t, "uv");
     if (!y || y->by != BY_CORNER || y->data.kind != OF_V2 || o->corners.n != kept.n) return;
     size_t n = p.from.n;
@@ -221,6 +240,8 @@ static void on_one_piece(Mem *mem, const Mesh *t, Points p, Ids kept, unsigned t
     SIZED(mem, w.points, n);
     for (size_t i = 0; i < n; i++) AT(w.points, AT(next, AT(of, i))++) = (uint32_t)i;
     SIZED(mem, w.laid, w.torn.n * 3);
+    Bvh tree;
+    if (by_place) { tree = bvh_new(mem, mesh_tri3s(mem, t->at, t->corners), threads); w.tree = &tree; w.index = p.index; }
     share(w.torn.n, 8, threads, lay, &w);
     V2s *uv = v2s(o, "uv");
     if (uv) for (size_t x = 0; x < w.torn.n; x++) for (size_t k = 0; k < 3; k++) AT(*uv, AT(w.torn, x) * 3 + k) = AT(w.laid, x * 3 + k);
@@ -233,8 +254,8 @@ static bool alike(const V2s *uv, const Ids *mat, uint32_t a, uint32_t b) {
     if (uv) { V2 x = AT(*uv, a), y = AT(*uv, b); if (!(x.c[0] == y.c[0] && x.c[1] == y.c[1])) return false; }
     return !mat || AT(*mat, a / 3) == AT(*mat, b / 3);
 }
-static void seams(Mem *mem, const Mesh *t, Ids from, Flags held) {
-    const V2s *uv = v2s(t, "uv");
+static void seams(Mem *mem, const Mesh *t, Ids from, bool pictures, Flags held) {
+    const V2s *uv = pictures ? v2s(t, "uv") : NULL;
     const Ids *mat = u32s(t, "mat");
     Words spots;
     Ids first = {0}, spot = {0};
@@ -338,7 +359,7 @@ static Ids thin_finer(Mem *mem, const Points *p, const Mesh *t, V3s at, Flags he
     return best;
 }
 
-/// `loose`: 1 may move along its seams, 2 may give them up too: where it was sculpted and they alone keep it from its number, and what moves at once.
+/// `loose`: 1 may move along its seams, 3 minds only where its stuffs meet, 2 may give them up too: where it was sculpted and they alone keep it from its number, and what moves at once.
 static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, const Floats *finer, size_t *more, Mesh *out) {
     Mem own;
     mem_open(&own);
@@ -352,7 +373,7 @@ static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loo
         Points p = own_points(&own, &t);
         V3s at = places(&own, &t, p.from);
         Flags held = flags(&own, at.n);
-        if (loose == 1 || (loose && !n)) seams(&own, &t, p.from, held);
+        if (loose == 1 || (loose && !n)) seams(&own, &t, p.from, loose != 3, held);
         Floats wears = {0}, weights = {0};
         if (n) {
             // All of them together count as much as how it stands. What is not a place counts in shares of how large the whole is.
@@ -374,7 +395,7 @@ static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loo
         else {
             if (n) unsplintered(&own, kept, at);
             *out = picked(mem, &t, p.from, kept);
-            if (loose) on_one_piece(&own, &t, p, kept, 8, out);
+            if (loose) on_one_piece(&own, &t, p, kept, loose == 3, 8, out);
             const size_t had = faces_of(out);
             // Its collapses let two sheets of a skin come to share an edge. Not of what moves, or whose corners say which point each was: there every
             // point has to stay one it had.
@@ -404,6 +425,7 @@ static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, int loose,
 Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out) { return thinned(mem, m, tris, error, error <= 0.f, NULL, 0, NULL, out); }   // a count is what was asked: seams may go to reach it
 Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, false, NULL, 0, NULL, out); }
 Why solid_fewer_far(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, 2, NULL, 0, NULL, out); }
+Why solid_fewer_over(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, 3, NULL, 0, NULL, out); }
 Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out) { return thinned(mem, m, tris, 0.f, loose, poses, n, NULL, out); }
 Why solid_fewer_within(Mem *mem, const Mesh *m, size_t tris, float error, const V3s *poses, size_t n, int loose, Mesh *out) { return thinned(mem, m, tris, error, loose, poses, n, NULL, out); }
 

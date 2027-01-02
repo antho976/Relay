@@ -6,6 +6,7 @@
 //   test drawn           a ball drawn to the outline of an egg on a photograph whose camera is kept, on one thread and on four; a photograph of something else is left out
 //   test coated          a coat of two hues has both where they were said; one of too few triangles says so, a sound one nothing
 //   test furred          a ball in fur, thinned for far away: its skin is closed, its fur whole strips
+//   test whiskers        a ball with sticks and blades thinner than a pixel on it: far off they are as long, of a few triangles each, and enough of them
 //   test sunken          a lid under a coat: said when nothing of it is seen, and only then
 //   test sheets          a sheet cut to a leaf with a hole: its edges lie along its lines, and stay there in fewer triangles; what cannot be is refused
 //   test facing          a band over a sheet on a body lies alike whichever way that sheet looks; one that floats is said to, one that lies is not
@@ -18,12 +19,14 @@
 // run: drawn
 // run: coated
 // run: furred
+// run: whiskers
 // run: sunken
 // run: sheets
 // run: facing
 // run: spoilt 120
 // threads: race 3
 // threads: coated
+// threads: whiskers
 // threads: sunken
 // threads: facing
 #define _GNU_SOURCE
@@ -860,6 +863,74 @@ static void furred(void) {
     mem_close(&m);
     make_close(t);
 }
+/// Hairs thinner than a pixel on a ball, every third a blade and the rest closed sticks, bent: near the first switch each is there, later some, all of them as long as they were and of few triangles, and
+/// one thread says what four say. One in ten is a knot that no few pieces follow, and one is a point and no more: they may be as they were, or go.
+static void whiskers(void) {
+    enum { MANY = 60, RINGS = 9, SIDES = 5 };
+    MakeTool *t = make_open(&(MakeSet){.threads = 4});
+    Mem m;
+    mem_open(&m);
+    Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f)), b = {.m = &m};
+    Ids mat = {0};
+    for (size_t i = 0; i < a.v.n; i++) PUSH(&m, b.v, a.v.p[i]);
+    for (size_t i = 0; i < a.f.n; i++) { PUSH(&m, b.f, a.f.p[i]); PUSH(&m, mat, 0u); for (int k = 0; k < 3; k++) PUSH(&m, b.uv, AT(a.uv, i * 3 + (size_t)k)); }
+    const size_t body = b.f.n;
+    size_t plain = 0;
+    for (uint32_t h = 0; h < MANY; h++) {
+        const bool blade = h % 3 == 2, knot = h % 10 == 9, point = h == 5;
+        plain += !knot && !point;
+        const float way = (float)h * 6.2831853f / (float)MANY;
+        const V3 out = v3(cosf(way), sinf(way), 0.f), side = v3(-sinf(way), cosf(way), 0.f), up = v3(0.f, 0.f, 1.f);
+        const uint32_t first = (uint32_t)b.v.n, sides = blade ? 2 : SIDES;
+        for (uint32_t r = 0; r < RINGS; r++) for (uint32_t k = 0; k < sides; k++) {
+            const float s = (float)r / (float)(RINGS - 1), turn = 6.2831853f * (float)k / (float)sides, wide_ = 1e-4f * (1.f - .7f * s);
+            const V3 mid = add(mul(out, .098f + .08f * s), add(mul(up, -.02f * s * s), knot ? mul(up, .02f * sinf(s * 30.f)) : v3(0.f, 0.f, 0.f)));
+            PUSH(&m, b.v, point ? mul(out, .1f) : add(mid, mul(add(mul(side, cosf(turn)), mul(up, blade ? 0.f : sinf(turn))), wide_)));
+        }
+        for (uint32_t r = 0; r + 1 < RINGS; r++) for (uint32_t k = 0; k < (blade ? 1u : sides); k++) {
+            const uint32_t p = first + r * sides + k, q = first + r * sides + (k + 1) % sides;
+            PUSH(&m, b.f, ((Tri){{p, q, q + sides}})); PUSH(&m, b.f, ((Tri){{p, q + sides, p + sides}}));
+        }
+        for (uint32_t k = 1; !blade && k + 1 < sides; k++) { PUSH(&m, b.f, ((Tri){{first, first + k + 1, first + k}})); const uint32_t l = first + (RINGS - 1) * sides; PUSH(&m, b.f, ((Tri){{l, l + k, l + k + 1}})); }
+    }
+    for (size_t i = body; i < b.f.n; i++) { PUSH(&m, mat, 1u); for (int k = 0; k < 3; k++) PUSH(&m, b.uv, ((V2){{.5f, .5f}})); }
+    lay(&b, "v", b.v.p, b.v.n, 1, 3, 'f', 4);
+    lay(&b, "f", b.f.p, b.f.n, 1, 3, 'u', 4);
+    lay(&b, "uv", b.uv.p, b.f.n, 3, 2, 'f', 4);
+    lay(&b, "mat", mat.p, mat.n, 1, 1, 'u', 4);
+    const Bytes file = import_npz_of(&m, b.all.p, b.all.n);
+    const char *req = "{\"do\": \"far\", \"tris\": [0.5, 0.1], \"mats\": [\"Skin\", \"Whisker\"]}";
+    const Done o = asked(&m, t, 4, req, &file, 1), one = asked(&m, t, 1, req, &file, 1);
+    if (o.why) SAY("%s: %s", req, o.why);
+    if (o.out.n != one.out.n || memcmp(o.out.p, one.out.p, o.out.n)) SAY("%s: another answer on one thread", req);
+    const ImportArray *w = got(&o, "v"), *g = got(&o, "f"), *is = got(&o, "mat"), *each = got(&o, "each");
+    for (size_t l = 0, first = 0; l < 2; l++) {
+        const size_t n = (size_t)import_at(each, l, 0, 1);
+        // Where each ends, by the way it goes out.
+        float end[MANY] = {0};
+        size_t hairs = 0, there = 0;
+        for (size_t i = first; i < first + n; i++) {
+            if (import_at(is, i, 0, 0) < .5) continue;
+            hairs++;
+            for (size_t k = 0; k < 3; k++) {
+                const size_t p = (size_t)import_at(g, i, 0, k);
+                const float x = (float)import_at(w, p, 0, 0), y = (float)import_at(w, p, 0, 1), turn = atan2f(y, x) / 6.2831853f * (float)MANY + (float)MANY + .5f;
+                float *e = &SPOT(end, (size_t)turn % MANY);
+                *e = mostf(*e, hypotf(x, y));
+            }
+        }
+        for (size_t h = 0; h < MANY; h++) {
+            if (h % 10 == 9 || h == 5) continue;
+            if (end[h] > 0.f && end[h] < .174f) SAY("%s: LOD%zu: hair %zu ends at %.3f m, and did at .178", req, l + 1, h, (double)end[h]);
+            there += end[h] > 0.f;
+        }
+        if (there < (l ? 6 : plain)) SAY("%s: LOD%zu: %zu of %zu hairs are left", req, l + 1, there, plain);
+        if (hairs * (l ? 5 : 2) > (b.f.n - body) * (l ? 2 : 1)) SAY("%s: LOD%zu: %zu triangles of hair of %zu", req, l + 1, hairs, b.f.n - body);
+        first += n;
+    }
+    mem_close(&m);
+    make_close(t);
+}
 /// A furred ball with a lid cut into it and painted dark: said while plain hair lies over it, and not when that is short beside it, is itself dark
 /// there, or nothing was painted, nor where a mane begins at a fold: that is shorter than the hair on its one side alone. Then the same of hairs handed over, and those spoilt.
 static void sunken(void) {
@@ -939,6 +1010,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "drawn")) drawn();
     else if (!strcmp(argv[1], "coated")) { coated(); few(); undercoated(); haired(); }
     else if (!strcmp(argv[1], "furred")) furred();
+    else if (!strcmp(argv[1], "whiskers")) whiskers();
     else if (!strcmp(argv[1], "sunken")) sunken();
     else if (!strcmp(argv[1], "sheets")) sheets();
     else if (!strcmp(argv[1], "facing")) facing(4);

@@ -14,19 +14,24 @@ enum { STRIP_TRIS = 200, STRIPS = 24, STAY = 8 };       // a strip has no more t
 #define NONE UINT32_MAX
 static const char PART[] = "far part", GROUND_WAY[] = "far way";
 
-typedef enum { A_BODY, A_STRIP, A_GROUND } Is;
+typedef enum { A_BODY, A_STRIP, A_HAIR, A_GROUND } Is;      // a hair is a strip much thinner than a pixel: thousands of them may have most of a coat's triangles and a thousandth of its skin
 typedef struct { size_t tris, open; double area; V3 lo, hi; uint32_t mat; bool mixed, scraps; Is is; } Piece;
 LIST(Piece, Pieces);
-typedef struct { Is is; uint32_t mat; size_t tris, aim; double area; } Group;
+typedef struct { Is is; uint32_t mat; size_t tris, aim, pieces; double area; } Group;
 LIST(Group, Groups);
-/// What a mesh is made of. part: of each triangle its piece; first, faces: the triangles of each piece.
-typedef struct { const Mesh *of; Ids part, first, faces; Pieces all; Groups groups; float large; unsigned threads; } Parts;
+/// What a mesh is made of. pixel: how large one of the screen is on it where the game goes over to the version that is made (at 1/2, 1/4 and 1/8 of a screen of 1,440 lines). part: of each triangle its piece; first, faces: the triangles of each piece.
+typedef struct { const Mesh *of; Ids part, first, faces; Pieces all; Groups groups; float large, pixel; unsigned threads; } Parts;
 /// A sparser version, and of each of its points the triangle of the near one it is on and how much of each corner.
 typedef struct { Mesh mesh; Ids face; V3s share; } Sparse;
 
 static Tri3 tri_of(const Mesh *t, size_t f) { return (Tri3){{AT(t->at, AT(t->corners, f * 3)), AT(t->at, AT(t->corners, f * 3 + 1)), AT(t->at, AT(t->corners, f * 3 + 2))}}; }
-static double area_of(const Mesh *t, size_t f) { return (double)len(face_way(t, f)) * .5; }
+static double area_of(const Mesh *t, size_t f) { return (double)len(face_way(t, f)); }
 static float long_of(const Piece *p) { return len(sub(p->hi, p->lo)); }
+/// A stick and no blade, though it may be open at its ends: of a blade every triangle has an open edge.
+static bool round_(const Piece *q) { return q->open * 2 < q->tris; }
+/// How wide one is that is as long as its box: a flat one, or a round one. A whisker may be closed and no strip, and as thin as one: what thins a body takes it whole.
+static float thick_of(const Piece *q) { return (float)(q->area / ((round_(q) ? 3.14159 : 1.) * (double)mostf(long_of(q), 1e-9f))); }
+static bool a_hair(const Piece *q, float large) { return thick_of(q) < large * 1.2e-3f && thick_of(q) * 10.f < long_of(q); }
 static const Ids *stuff(const Mesh *t, const char *name) { const Layer *l = mesh_layer(t, name); return l && l->by == BY_FACE && l->data.kind == OF_U32 && l->data.u32.n == faces_of(t) ? &l->data.u32 : NULL; }
 static const V2s *flat(const Mesh *t) { const Layer *l = mesh_layer(t, "uv"); return l && l->by == BY_CORNER && l->data.kind == OF_V2 && l->data.v2.n == t->corners.n ? &l->data.v2 : NULL; }
 static uint32_t place_of(Words *w, V3 p) { p = add(p, v3(0.f, 0.f, 0.f)); return words_place(w, (uint32_t[3]){bits(p.c[0]), bits(p.c[1]), bits(p.c[2])}); }
@@ -122,7 +127,7 @@ static Parts parts_of(Mem *m, const Mesh *t, unsigned threads) {
     Ids many = {0};
     SIZED(m, many, stuffs);
     FILL(many, 0);
-    #define STRIPLIKE(q) (!(q)->mixed && (q)->open && (q)->tris <= STRIP_TRIS && long_of(q) < p.large * .34f)
+    #define STRIPLIKE(q) (!(q)->mixed && ((q)->open || a_hair(q, p.large)) && (q)->tris <= STRIP_TRIS && long_of(q) < p.large * .34f)
     // It may be closed, when hair grows all round. Where one side of an edge was cut finer than the other, a ground falls into bits: they go with the large one, though they are no larger than strips.
     Flags ground = {0};
     SIZED(m, ground, stuffs);
@@ -143,13 +148,13 @@ static Parts parts_of(Mem *m, const Mesh *t, unsigned threads) {
     }
     for (size_t i = 0; i < p.all.n; i++) { Piece *q = &p.all.p[i]; q->scraps = q->scraps && ground.p[q->mat]; many.p[q->mat] += !q->scraps && STRIPLIKE(q); }
     PUSH(m, p.groups, ((Group){.is = A_BODY}));
-    for (uint32_t s = 0; s < stuffs; s++) if (many.p[s] >= STRIPS) { PUSH(m, p.groups, ((Group){.is = A_GROUND, .mat = s})); PUSH(m, p.groups, ((Group){.is = A_STRIP, .mat = s})); }
+    for (uint32_t s = 0; s < stuffs; s++) if (many.p[s] >= STRIPS) { PUSH(m, p.groups, ((Group){.is = A_GROUND, .mat = s})); PUSH(m, p.groups, ((Group){.is = A_HAIR, .mat = s})); PUSH(m, p.groups, ((Group){.is = A_STRIP, .mat = s})); }
     for (size_t i = 0; i < p.all.n; i++) {
         Piece *q = &p.all.p[i];
-        q->is = many.p[q->mat] < STRIPS ? A_BODY : q->scraps ? A_GROUND : STRIPLIKE(q) ? A_STRIP : A_BODY;
+        q->is = many.p[q->mat] < STRIPS ? A_BODY : q->scraps ? A_GROUND : STRIPLIKE(q) ? a_hair(q, p.large) ? A_HAIR : A_STRIP : A_BODY;
         for (size_t g = 0; g < p.groups.n; g++) {
             Group *o = &p.groups.p[g];
-            if (o->is == q->is && (o->is == A_BODY || o->mat == q->mat)) { o->tris += q->tris; o->area += q->area; }
+            if (o->is == q->is && (o->is == A_BODY || o->mat == q->mat)) { o->tris += q->tris; o->area += q->area; o->pieces++; }
         }
     }
     #undef STRIPLIKE
@@ -252,18 +257,45 @@ static Ids opened(Mem *m, const Parts *p, const Mesh *t, Ids face, size_t *all) 
     mem_close(&own);
     return o;
 }
+/// How far what there was lies from `t`, the root of the mean of its square, at some thousand of its points.
+static float off_by(const Mesh *was, const Mesh *t, unsigned threads) {
+    enum { ASKED = 4000 };
+    Mem own;
+    mem_open(&own);
+    const Bvh b = bvh_new(&own, mesh_tri3s(&own, t->at, t->corners), threads);
+    double sum = 0., n = 0.;
+    for (size_t i = 0; i < was->at.n; i += was->at.n / ASKED + 1) { Near x; if (bvh_nearest(&b, was->at.p[i], FLT_MAX, &x)) { sum += (double)x.d * (double)x.d; n += 1.; } }
+    mem_close(&own);
+    return n > 0. ? (float)sqrt(sum / n) : 0.f;
+}
+/// Along the seams of its picture, as long as they are not what most of its triangles go to: a picture in small pieces left a beast a hull of large flat triangles with no tail,
+/// and thousands along its seams. Over them, where that lies so much nearer to what there was that it is seen, or comes to its number where they do not.
+static Why far_thin(void *of, Mem *m, const Mesh *t, size_t tris, Mesh *out) {
+    const Parts *p = of;
+    const Why why = solid_fewer_far(m, t, tris, out);
+    if (!flat(t) || tris >= faces_of(t)) return why;
+    const float had = why || !faces_of(out) ? FLT_MAX : off_by(t, out, p->threads);
+    if (had < p->large * 3e-4f && faces_of(out) <= tris + tris / 8) return why;
+    Mesh over;
+    if (solid_fewer_over(m, t, tris, &over) || !faces_of(&over)) return why;
+    const float off = off_by(t, &over, p->threads);
+    // What has half as many again as it was asked for is to be seen from further than most: what it asks for it takes from the coat.
+    const float may = faces_of(out) > tris + tris / 2 ? mostf(had * 1.5f, p->large * 2e-3f) : had * 1.5f;
+    if (off * 1.5f < had || (faces_of(&over) + tris / 8 < faces_of(out) && off < may)) { *out = over; return NULL; }
+    return why;
+}
 static Why body_thinned(Mem *m, const Parts *p, const Mesh *body, size_t aim, Origin *from, Mesh *out) {
     const Ids *mat = stuff(body, "mat");
     if (aim < 4) aim = 4;
     if (aim >= faces_of(body)) { *out = *body; return NULL; }
     bool fair;
-    Why why = solid_sparser(m, body, aim, solid_thin_far, NULL, mat ? *mat : (Ids){0}, &fair, out);
+    Why why = solid_sparser(m, body, aim, far_thin, (void *)p, mat ? *mat : (Ids){0}, &fair, out);
     if (why) return why;
     // Asked for fewer again where it stayed far above; what is no better is not taken.
     for (size_t turn = 0, ask = aim; turn < 3 && faces_of(out) > aim + aim / 8; turn++) {
         ask = ask * aim / faces_of(out);
         Mesh less;
-        if (ask < 4 || solid_sparser(m, body, ask, solid_thin_far, NULL, mat ? *mat : (Ids){0}, &fair, &less) || !faces_of(&less) || faces_of(&less) >= faces_of(out)) break;
+        if (ask < 4 || solid_sparser(m, body, ask, far_thin, (void *)p, mat ? *mat : (Ids){0}, &fair, &less) || !faces_of(&less) || faces_of(&less) >= faces_of(out)) break;
         *out = less;
     }
     // What was closed stays closed: a piece that is not gets more triangles, and at last all it had.
@@ -290,7 +322,7 @@ static Why body_thinned(Mem *m, const Parts *p, const Mesh *body, size_t aim, Or
         Mesh one = whole_;
         for (size_t n = had > 8 ? had : 8; n < faces_of(&whole_); n += n / 2) {
             Mesh x;
-            if (solid_fewer_far(m, &whole_, n, &x) || !faces_of(&x)) continue;
+            if (far_thin((void *)p, m, &whole_, n, &x) || !faces_of(&x)) continue;
             const Ids e = open_of(m, &x, p->threads);
             size_t some = 0;
             for (size_t f = 0; f < e.n; f++) some += e.p[f];
@@ -302,6 +334,144 @@ static Why body_thinned(Mem *m, const Parts *p, const Mesh *body, size_t aim, Or
     }
     *out = made;
     return NULL;
+}
+
+// ---- how a body is shaded
+/// A point had its way from an edge that was rounded there; with that edge gone large flat triangles are shaded as if they bent to it, dark where they should be bright. So each triangle asks
+/// the near one at SHADED places which way it looks there, and where what the corners say is off by more than a little they get the ways that come nearest to it, at a place one for each
+/// side of it that looks elsewhere.
+enum { SHADED = 7, SOLVED = 12 };
+static const float AT_[SHADED][3] = {{1.f / 3.f, 1.f / 3.f, 1.f / 3.f}, {.8f, .1f, .1f}, {.1f, .8f, .1f}, {.1f, .1f, .8f}, {.45f, .45f, .1f}, {.1f, .45f, .45f}, {.45f, .1f, .45f}};
+#define OFF .978f                       /* 12 degrees */
+#define ONE_SIDE .766f                  /* 40 degrees: what is turned further from one another at a place is not one side of it */
+typedef struct { const Parts *p; const Mesh *t; Origin *from; const V3s *near, *has; Ids piece; V3s ways; Flags off; } Shading;
+static V3 between(const V3s *of, size_t f, const float *b) { return add(add(mul(AT(*of, f * 3), b[0]), mul(AT(*of, f * 3 + 1), b[1])), mul(AT(*of, f * 3 + 2), b[2])); }
+/// Which way the near one looks where triangle `f` is at `b`; nowhere when what is nearest there is another thing, or its other side.
+static V3 way_there(const Shading *s, size_t f, const float *b) {
+    const Tri3 v = tri_of(s->t, f);
+    const V3 way = face_way(s->t, f), up = unit(way), at = add(add(mul(v.p[0], b[0]), mul(v.p[1], b[1])), mul(v.p[2], b[2]));
+    Near n;
+    if (!bvh_nearest(&s->from->tree, add(at, mul(up, sqrtf(len(way)) * .05f)), FLT_MAX, &n)) return v3(0.f, 0.f, 0.f);
+    const uint32_t is = AT(s->from->which, n.tri);
+    if (AT(s->p->part, is) != AT(s->piece, f)) return v3(0.f, 0.f, 0.f);
+    const Tri3 x = tri_of(s->p->of, is);
+    const V3 o = unit(between(s->near, is, door_shares(&x, n.at).c));
+    return dot(o, up) > -.2f ? o : v3(0.f, 0.f, 0.f);
+}
+static void ways_there(void *of, size_t from, size_t to) {
+    Shading *s = of;
+    for (size_t f = from; f < to; f++) for (size_t k = 0; k < SHADED; k++) {
+        const V3 w = way_there(s, f, AT_[k]);
+        AT(s->ways, f * SHADED + k) = w;
+        if (k < 4 && dot(w, w) > 0.f && dot(w, unit(between(s->has, f, AT_[k]))) < OFF) AT(s->off, f) = 1;
+        if (k == 3 && !AT(s->off, f)) break;
+    }
+}
+typedef struct { uint32_t place, corner; float size; } Side;
+LIST(Side, Sides);
+static int side_first(const void *a, const void *b) {
+    const Side *x = a, *y = b;
+    return x->place != y->place ? (x->place > y->place) - (x->place < y->place) : x->size != y->size ? (x->size < y->size) - (x->size > y->size) : (x->corner > y->corner) - (x->corner < y->corner);
+}
+static void reshaded(Mem *m, const Parts *p, Origin *from, Mesh *t, const Ids *face) {
+    const Layer *near = mesh_layer(p->of, "normal"), *has = mesh_layer(t, "normal");
+    if (!near || near->by != BY_CORNER || near->data.kind != OF_V3 || !has || has->by != BY_CORNER || has->data.kind != OF_V3 || !faces_of(t)) return;
+    Mem own;
+    mem_open(&own);
+    const size_t faces = faces_of(t);
+    Shading s = {.p = p, .t = t, .from = from, .near = &near->data.v3, .has = &has->data.v3};
+    V3 on;
+    (void)origin_near(from, t->at.p[0], &on);
+    SIZED(&own, s.piece, faces);
+    SIZED(&own, s.ways, faces * SHADED);
+    SIZED(&own, s.off, faces);
+    FILL(s.off, 0);
+    FILL(s.ways, v3(0.f, 0.f, 0.f));
+    for (size_t f = 0; f < faces; f++) s.piece.p[f] = AT(p->part, AT(*face, AT(t->corners, f * 3)));
+    share(faces, 512, p->threads, ways_there, &s);
+    // All that is about a place where one is off: the sides there are, the largest triangle first.
+    size_t many;
+    const Ids at = places_of(&own, t, &many);
+    Flags here = {0};
+    SIZED(&own, here, many);
+    FILL(here, 0);
+    bool any = false;
+    for (size_t f = 0; f < faces; f++) if (s.off.p[f]) for (size_t k = 0; k < 3; k++) { AT(here, AT(at, AT(t->corners, f * 3 + k))) = 1; any = true; }
+    if (!any) { mem_close(&own); return; }
+    V3s mean = {0}, is = {0}, seed = {0};
+    Ids of = {0}, asks = {0};
+    Sides all = {0};
+    SIZED(&own, mean, faces);
+    SIZED(&own, of, faces * 3);
+    FILL(of, NONE);
+    for (size_t f = 0; f < faces; f++) {
+        V3 w = v3(0.f, 0.f, 0.f);
+        bool some = false;
+        for (size_t k = 0; k < 3; k++) some |= AT(here, AT(at, AT(t->corners, f * 3 + k)));
+        // One that is not off has been asked at four places; what its corners say is as good.
+        if (some && !s.off.p[f]) for (size_t k = 0; k < SHADED; k++) AT(s.ways, f * SHADED + k) = unit(between(s.has, f, AT_[k]));
+        for (size_t k = 0; k < SHADED; k++) w = add(w, AT(s.ways, f * SHADED + k));
+        mean.p[f] = dot(w, w) > 1e-6f ? unit(w) : unit(face_way(t, f));
+        if (!some) continue;
+        PUSH(&own, asks, (uint32_t)f);
+        for (size_t k = 0; k < 3; k++) { const uint32_t a = AT(at, AT(t->corners, f * 3 + k)); if (AT(here, a)) PUSH(&own, all, ((Side){a, (uint32_t)(f * 3 + k), (float)area_of(t, f)})); }
+    }
+    qsort(all.p, all.n, sizeof *all.p, side_first);
+    Reals sum = {0};
+    for (size_t i = 0, first = 0; i < all.n; i++) {
+        if (!i || all.p[i].place != all.p[i - 1].place) first = seed.n;
+        const V3 w = AT(mean, all.p[i].corner / 3);
+        size_t x = first;
+        while (x < seed.n && dot(seed.p[x], w) < ONE_SIDE) x++;
+        if (x == seed.n) { PUSH(&own, seed, w); PUSH(&own, is, v3(0.f, 0.f, 0.f)); }
+        AT(of, all.p[i].corner) = (uint32_t)x;
+        AT(is, x) = add(AT(is, x), mul(w, mostf(all.p[i].size, 1e-20f)));
+    }
+    for (size_t i = 0; i < is.n; i++) is.p[i] = unit(is.p[i]);
+    // As near as the corners can come to all that was asked, each triangle by its size; held a little to the middle of what it says, or a splinter would throw its far end about.
+    V3s pull = {0};
+    SIZED(&own, pull, is.n);
+    SIZED(&own, sum, is.n);
+    for (int turn = 0; turn < SOLVED; turn++) {
+        FILL(pull, v3(0.f, 0.f, 0.f));
+        FILL(sum, 0.);
+        for (size_t i = 0; i < asks.n; i++) {
+            const size_t f = asks.p[i];
+            const float size = mostf((float)area_of(t, f), 1e-20f);
+            V3 x[3];
+            for (size_t k = 0; k < 3; k++) x[k] = AT(of, f * 3 + k) == NONE ? AT(*s.has, f * 3 + k) : AT(is, of.p[f * 3 + k]);
+            for (size_t k = 0; k < 3; k++) {
+                const uint32_t v = of.p[f * 3 + k];
+                if (v == NONE) continue;
+                V3 w = mul(mean.p[f], .5f);
+                float n = .5f;
+                for (size_t j = 0; j < SHADED; j++) {
+                    const V3 want = AT(s.ways, f * SHADED + j);
+                    if (!(dot(want, want) > 0.f)) continue;
+                    const float *b = AT_[j];
+                    // What it would have to be for this place alone, with the two others as they are.
+                    V3 miss = want;
+                    for (size_t c = 0; c < 3; c++) miss = sub(miss, mul(x[c], b[c]));
+                    w = add(w, mul(add(mul(x[k], b[k]), miss), b[k]));
+                    n += b[k] * b[k];
+                }
+                AT(pull, v) = add(AT(pull, v), mul(w, size));
+                AT(sum, v) += (double)n * (double)size;
+            }
+        }
+        // All at once they would overshoot: half way each time.
+        for (size_t i = 0; i < is.n; i++) if (sum.p[i] > 0.) is.p[i] = lerp(is.p[i], mul(pull.p[i], (float)(1. / sum.p[i])), .5f);
+    }
+    V3s ways = {0};
+    SIZED(m, ways, faces * 3);
+    for (size_t c = 0; c < ways.n; c++) {
+        ways.p[c] = s.has->p[c];
+        if (of.p[c] == NONE) continue;
+        const V3 w = unit(AT(is, of.p[c]));
+        ways.p[c] = dot(w, AT(mean, c / 3)) > .2f ? w : mean.p[c / 3];
+    }
+    (void)mesh_give(m, t, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = ways});
+    mem_close(&own);
 }
 
 // ---- strips
@@ -324,7 +494,7 @@ static void listed(Mem *m, const Mesh *t, size_t pieces, Ids *first, Ids *faces)
 /// Whether a strip with fewer triangles is still the strip: all of what it was is near it, and little of it is gone.
 static bool still_it(const Parts *p, size_t piece, const Mesh *t, const Ids *first, const Ids *faces) {
     const Piece *was = &AT(p->all, piece);
-    const float near = long_of(was) * .08f;
+    const float near = mostf(long_of(was) * .08f, p->pixel * .5f);
     double area = 0.;
     for (size_t k = AT(*first, piece); k < AT(*first, piece + 1); k++) area += area_of(t, AT(*faces, k));
     if (!(area > was->area * .8)) return false;
@@ -353,7 +523,8 @@ static void bits_of(const Mesh *t, const V2s *uv, const uint32_t *f, size_t n, u
     }
 }
 /// Each strip wider across, or a leaf that is hardly longer than wide larger, by where its corners are in its picture: so a bent one stays as bent as it was.
-static void widened(Mesh *t, size_t pieces, float by) {
+static void widened(Mesh *t, const Parts *p, float by) {
+    const size_t pieces = p->all.n;
     if (!(by > 1.f)) return;
     const V2s *uv = flat(t);
     Mem own;
@@ -371,6 +542,18 @@ static void widened(Mesh *t, size_t pieces, float by) {
         const size_t from = first.p[i], n = AT(first, i + 1) - from;
         if (!n || n > STRIP_TRIS) continue;
         const uint32_t *f = SPAN(faces, from, n);
+        if (p->all.p[i].is == A_HAIR && round_(&p->all.p[i])) {
+            // A round one all round.
+            const float more = thick_of(&p->all.p[i]) * .5f * (leastf(by, mostf(WIDER, p->pixel * .15f / thick_of(&p->all.p[i]))) - 1.f);
+            for (size_t x = 0; x < n * 3; x++) {
+                const uint32_t v = AT(t->corners, (size_t)f[x / 3] * 3 + x % 3);
+                V3 up = v3(0.f, 0.f, 0.f);
+                for (size_t y = 0; y < n; y++) { const Tri3 o = tri_of(t, f[y]); for (int k = 0; k < 3; k++) if (!memcmp(&o.p[k], &AT(t->at, v), sizeof(V3))) { up = add(up, face_way(t, f[y])); break; } }
+                AT(move, v) = add(AT(move, v), mul(unit(up), more));
+                AT(many, v) += 1.f;
+            }
+            continue;
+        }
         V3 mid = v3(0.f, 0.f, 0.f), ends[2] = {mid, mid}, along[STRIP_TRIS][2];
         double area = 0., turned_[2] = {0., 0.}, wide_ = 0.;
         for (size_t x = 0; x < n; x++) { const Tri3 v = tri_of(t, f[x]); const double a = area_of(t, f[x]); area += a; mid = add(mid, mul(add(add(v.p[0], v.p[1]), v.p[2]), (float)a / 3.f)); }
@@ -407,12 +590,15 @@ static void widened(Mesh *t, size_t pieces, float by) {
         // Laid askew or drawn out in its picture, it says nothing of how wide it is.
         const double long_ = (double)len(sub(ends[1], ends[0]));
         const bool slim = laid && wide_ * long_ < area * 3. && long_ > wide_ * 1.6;
-        // No wider than long: at the edge of a coat that is a comb.
-        const float across = slim ? leastf(leastf(by, WIDER), (float)(long_ / most(wide_, 1e-30))) : 1.f;
+        // A hair's picture may be a place and no more: then across from the line between its ends.
+        const bool bare = !slim && p->all.p[i].is == A_HAIR;
+        if (bare) wide_ = area / most(long_, 1e-30);
+        // No wider than long: at the edge of a coat that is a comb. What is thinner than a pixel may be half as wide as one: a beard is the shade that all its hairs are together.
+        const float across = slim || bare ? leastf(leastf(by, mostf(WIDER, p->pixel * (p->all.p[i].is == A_HAIR ? .15f : .5f) / (float)most(wide_, 1e-30))), (float)(long_ / most(wide_, 1e-30))) : 1.f;
         for (size_t x = 0; x < n; x++) for (size_t k = 0; k < 3; k++) {
             const size_t c = (size_t)f[x] * 3 + k;
             const uint32_t q = AT(t->corners, c);
-            const V3 d = slim ? mul(along[x][s], (AT(*uv, c).c[s] - (lo[bit[x]] + hi[bit[x]]) * .5f) * (across - 1.f)) : mul(sub(AT(t->at, q), mid), all - 1.f);
+            const V3 d = slim ? mul(along[x][s], (AT(*uv, c).c[s] - (lo[bit[x]] + hi[bit[x]]) * .5f) * (across - 1.f)) : bare ? mul(sub(sub(AT(t->at, q), mid), mul(way, dot(sub(AT(t->at, q), mid), way))), across - 1.f) : mul(sub(AT(t->at, q), mid), all - 1.f);
             AT(move, q) = add(AT(move, q), d);
             AT(many, q) += 1.f;
         }
@@ -430,7 +616,7 @@ static Flags chosen(Mem *m, const Parts *p, const Group *g, size_t keep) {
     for (size_t i = 0; i < p->all.n; i++) lo = lower(lo, p->all.p[i].lo);
     for (size_t i = 0; i < p->all.n; i++) {
         const Piece *q = &p->all.p[i];
-        if (q->is != A_STRIP || q->mat != g->mat) continue;
+        if (q->is != g->is || q->mat != g->mat) continue;
         const V3 at = mul(sub(mul(add(q->lo, q->hi), .5f), lo), 1023.f / p->large);
         uint64_t is = 0;
         for (int k = 0; k < 3; k++) is |= apart3((uint32_t)place((double)withinf(at.c[k], 0.f, 1023.f))) << k;
@@ -445,6 +631,108 @@ static Flags chosen(Mem *m, const Parts *p, const Group *g, size_t keep) {
     mem_close(&own);
     return o;
 }
+/// Hairs made anew, each of as few pieces as it is bent in, a blade or a stick of three sides, to a point and with as much skin as it had. What thins a mesh counts how far its planes go, and the
+/// end of a hair drawn in along itself goes nowhere by that: of a cat's whiskers half were gone and the others short. One that no four pieces follow stays as it was.
+static Mesh hairs_plain(Mem *m, const Parts *p, const Mesh *all) {
+    enum { MOST = 4, FEWEST = 3 };
+    Mem own;
+    mem_open(&own);
+    Ids first = {0}, faces = {0}, corners = {0}, from = {0};
+    listed(&own, all, p->all.n, &first, &faces);
+    V3s at = {0};
+    Tris tris = {0};
+    for (size_t i = 0; i < p->all.n; i++) {
+        const size_t n = AT(first, i + 1) - first.p[i];
+        if (!n) continue;
+        const uint32_t *f = SPAN(faces, first.p[i], n);
+        const Piece *q = &p->all.p[i];
+        #define CORNER(x) ((size_t)f[(x) / 3] * 3 + (x) % 3)
+        #define PLACE(x) AT(all->at, AT(all->corners, CORNER(x)))
+        V3 ends[2] = {PLACE(0), PLACE(0)}, line[MOST + 1];
+        for (int k = 0; k < 4; k++) { float far = -1.f; const V3 o = ends[!(k & 1)]; V3 to = o; for (size_t x = 0; x < n * 3; x++) { const V3 d = sub(PLACE(x), o); if (dot(d, d) > far) { far = dot(d, d); to = PLACE(x); } } ends[k & 1] = to; }
+        // It ends where it is thinner: where more of it lies, by its skin, is its root.
+        const V3 along = sub(ends[1], ends[0]);
+        const float long_ = len(along);
+        const V3 way = mul(along, 1.f / mostf(long_, 1e-12f));
+        double half[2] = {0., 0.};
+        for (size_t x = 0; x < n; x++) { const Tri3 v = tri_of(all, f[x]); half[dot(sub(mul(add(add(v.p[0], v.p[1]), v.p[2]), 1.f / 3.f), ends[0]), way) > long_ * .5f] += area_of(all, f[x]); }
+        const bool turn = half[1] > half[0];
+        size_t k = n > FEWEST && long_ > 0.f ? 1 : MOST + 1;
+        for (; k <= MOST; k++) {
+            // Between its ends a place on its line is the middle of what is there, as much round it as it takes to find any.
+            line[0] = ends[0];
+            line[k] = ends[1];
+            for (size_t j = 1; j < k; j++) {
+                const float s = (float)j / (float)k;
+                for (float near = .02f, many = 0.f; many < 2.f; near *= 2.f) {
+                    V3 sum = v3(0.f, 0.f, 0.f);
+                    float u_ = 0.f;
+                    many = 0.f;
+                    for (size_t x = 0; x < n * 3; x++) { const V3 o = sub(PLACE(x), ends[0]); const float u = dot(o, way) / long_; if (fabsf(u - s) <= near || near > 1.f) { sum = add(sum, o); u_ += u; many += 1.f; } }
+                    if (many > 1.f) line[j] = add(add(ends[0], mul(sum, 1.f / many)), mul(way, (s - u_ / many) * long_));
+                }
+            }
+            bool good = true;
+            const float reach = mostf(mostf(p->pixel * .5f, long_ * .03f), thick_of(q));
+            for (size_t x = 0; x < n * 3 && good; x++) {
+                good = false;
+                for (size_t j = 0; j < k && !good; j++) { const V3 a = line[j], d = sub(line[j + 1], a), o = sub(PLACE(x), a); good = len(sub(o, mul(d, withinf(dot(o, d) / mostf(dot(d, d), 1e-20f), 0.f, 1.f)))) <= reach; }
+            }
+            if (good) break;
+        }
+        const bool stick = round_(q);
+        const size_t sides = stick ? 3 : 2;
+        if (k > MOST || (sides * (k - 1) * 2 + (stick ? 3 : 1)) >= n) {
+            for (size_t x = 0; x < n; x++) { Tri v; for (size_t c = 0; c < 3; c++) { v.v[c] = (uint32_t)at.n; PUSH(&own, at, PLACE(x * 3 + c)); PUSH(&own, corners, (uint32_t)CORNER(x * 3 + c)); } PUSH(&own, tris, v); PUSH(&own, from, f[x]); }
+            continue;
+        }
+        if (turn) for (size_t j = 0; j * 2 < k; j++) { const V3 x = line[j]; line[j] = line[k - j]; line[k - j] = x; }
+        // Across: a blade lies as the largest of its triangles does.
+        V3 flat_ = v3(0.f, 0.f, 0.f);
+        for (size_t x = 0; x < n; x++) { const V3 w = face_way(all, f[x]); if (dot(w, w) > dot(flat_, flat_)) flat_ = w; }
+        const float wide_ = thick_of(q) * (float)k / ((float)k - .5f) * (stick ? 3.14159f / 5.19615f : .5f);
+        const uint32_t base = (uint32_t)at.n;
+        uint32_t near[(MOST + 1) * 3];
+        for (size_t j = 0; j <= k; j++) {
+            const V3 w = unit(sub(line[j < k ? j + 1 : k], line[j ? j - 1 : 0])), x = unit(cross(flat_, w)), y = cross(w, x);
+            for (size_t e = 0; e < (j == k ? 1 : sides); e++) {
+                const float turned_ = 6.28318f * (float)e / (float)sides;
+                const V3 o = j == k ? line[j] : add(line[j], mul(add(mul(x, cosf(turned_)), stick ? mul(y, sinf(turned_)) : v3(0.f, 0.f, 0.f)), wide_));
+                float best = FLT_MAX;
+                SPOT(near, j * 3 + e) = 0;
+                for (size_t c = 0; c < n * 3; c++) { const V3 d = sub(PLACE(c), o); if (dot(d, d) < best) { best = dot(d, d); SPOT(near, j * 3 + e) = (uint32_t)CORNER(c); } }
+                PUSH(&own, at, o);
+            }
+        }
+        for (size_t j = 0; j < k; j++) for (size_t e = 0; e < (stick ? sides : 1); e++) {
+            const size_t g = (e + 1) % sides, on = j * 3, up = on + 3;
+            const uint32_t a = base + (uint32_t)(j * sides + e), b = base + (uint32_t)(j * sides + g), c = base + (uint32_t)((j + 1) * sides + e), d = base + (uint32_t)((j + 1) * sides + g);
+            const size_t two[2][3] = {{on + e, on + g, j + 1 == k ? up : up + g}, {on + e, up + g, up + e}};
+            const Tri these[2] = {{{a, b, j + 1 == k ? c - (uint32_t)e : d}}, {{a, d, c}}};
+            for (int h = 0; h < (j + 1 == k ? 1 : 2); h++) {
+                Tri v = these[h];
+                size_t w[3] = {two[h][0], two[h][1], two[h][2]};
+                // A blade looks where it looked, and a stick out of itself.
+                const V3 o = cross(sub(AT(at, v.v[1]), AT(at, v.v[0])), sub(AT(at, v.v[2]), AT(at, v.v[0])));
+                if (dot(o, stick ? sub(AT(at, v.v[0]), line[j]) : flat_) < 0.f) { const uint32_t x = v.v[1]; v.v[1] = v.v[2]; v.v[2] = x; const size_t z = w[1]; w[1] = w[2]; w[2] = z; }
+                PUSH(&own, tris, v);
+                for (int c_ = 0; c_ < 3; c_++) PUSH(&own, corners, SPOT(near, w[c_]));
+                PUSH(&own, from, f[0]);
+            }
+        }
+        #undef CORNER
+        #undef PLACE
+    }
+    Mesh o = mesh_of_tris(m, at, tris);
+    for (size_t l = 0; l < all->layers.n; l++) {
+        const Layer *y = &all->layers.p[l];
+        if (y->by == BY_POINT) continue;
+        const Data d = data_pick(m, &y->data, y->by == BY_FACE ? from : corners);
+        (void)mesh_give(m, &o, y->name, y->by, &d);
+    }
+    mem_close(&own);
+    return o;
+}
 static Why strips_thinned(Mem *m, const Parts *p, const Group *g, Sparse *out) {
     // Two strips may share a point, and each is widened by itself: every one has its own.
     Mesh all = {0};
@@ -456,7 +744,7 @@ static Why strips_thinned(Mem *m, const Parts *p, const Group *g, Sparse *out) {
         words_open(&w, m, 2, g->tris * 2);
         for (size_t f = 0; f < faces_of(p->of); f++) {
             const Piece *q = &AT(p->all, p->part.p[f]);
-            if (q->is != A_STRIP || q->mat != g->mat) continue;
+            if (q->is != g->is || q->mat != g->mat) continue;
             Tri v;
             for (size_t k = 0; k < 3; k++) {
                 const uint32_t i = AT(p->of->corners, f * 3 + k);
@@ -478,27 +766,38 @@ static Why strips_thinned(Mem *m, const Parts *p, const Group *g, Sparse *out) {
         (void)mesh_give(m, &all, PART, BY_FACE, &(Data){.kind = OF_U32, .u32 = part});
     }
     size_t many = 0;
-    for (size_t i = 0; i < p->all.n; i++) many += p->all.p[i].is == A_STRIP && p->all.p[i].mat == g->mat;
+    for (size_t i = 0; i < p->all.n; i++) many += p->all.p[i].is == g->is && p->all.p[i].mat == g->mat;
     Mesh now = all;
     // Simpler first, where they have more than two triangles; one that is torn by it, or bent straight, is taken as it was.
-    if (g->aim < g->tris && g->tris > many * 2) {
-        Mesh less;
-        const size_t aim = g->aim > many * 2 ? g->aim : many * 2;
-        if (!solid_fewer_far(m, &all, aim, &less) && faces_of(&less) && stuff(&less, PART)) {
+    if (g->is == A_HAIR) { if (g->aim < g->tris) now = hairs_plain(m, p, &all); }
+    else if (g->aim < g->tris && g->tris > many * 2) {
+        // Each by itself as simple as it may be: what is bent more than others has twice as many triangles, or four times.
+        Flags left = {0};
+        SIZED(m, left, p->all.n);
+        for (size_t i = 0; i < p->all.n; i++) left.p[i] = p->all.p[i].is == g->is && p->all.p[i].mat == g->mat;
+        Mesh made = {0};
+        for (size_t aim = g->aim > many * 2 ? g->aim : many * 2; aim < g->tris; aim *= 2) {
+            Mesh less;
+            if (solid_fewer_far(m, &all, aim, &less) || !faces_of(&less) || !stuff(&less, PART)) continue;
             Ids first = {0}, faces = {0};
             listed(m, &less, p->all.n, &first, &faces);
-            Flags good = {0}, old = {0}, fresh = {0};
+            Flags good = {0}, fresh = {0};
             SIZED(m, good, p->all.n);
-            for (size_t i = 0; i < p->all.n; i++) good.p[i] = p->all.p[i].is == A_STRIP && p->all.p[i].mat == g->mat && AT(first, i + 1) > first.p[i] && still_it(p, i, &less, &first, &faces);
-            SIZED(m, old, faces_of(&all));
+            size_t some = 0;
+            for (size_t i = 0; i < p->all.n; i++) { good.p[i] = left.p[i] && AT(first, i + 1) > first.p[i] && still_it(p, i, &less, &first, &faces); if (good.p[i]) { left.p[i] = 0; some++; } }
+            if (!some) continue;
             SIZED(m, fresh, faces_of(&less));
-            for (size_t f = 0; f < old.n; f++) old.p[f] = !AT(good, stuff(&all, PART)->p[f]);
             for (size_t f = 0; f < fresh.n; f++) fresh.p[f] = AT(good, stuff(&less, PART)->p[f]);
-            const Mesh a = some_of(m, &all, old), b = some_of(m, &less, fresh);
-            if (faces_of(&a) + faces_of(&b) < faces_of(&all)) {
-                now = faces_of(&a) ? a : b;
-                if (faces_of(&a) && faces_of(&b)) mesh_add(m, &now, &b);
-            }
+            const Mesh these = some_of(m, &less, fresh);
+            if (faces_of(&made)) mesh_add(m, &made, &these); else made = mesh_copy(m, &these);
+        }
+        if (faces_of(&made)) {
+            Flags old = {0};
+            bool any = false;
+            SIZED(m, old, faces_of(&all));
+            for (size_t f = 0; f < old.n; f++) { old.p[f] = AT(left, stuff(&all, PART)->p[f]); any |= old.p[f]; }
+            if (any) { const Mesh rest = some_of(m, &all, old); mesh_add(m, &made, &rest); }
+            now = made;
         }
     }
     float wide_ = 1.f;
@@ -533,7 +832,7 @@ static Why strips_thinned(Mem *m, const Parts *p, const Group *g, Sparse *out) {
         PUSH(m, out->face, face);
         PUSH(m, out->share, s);
     }
-    widened(&now, p->all.n, wide_);
+    widened(&now, p, wide_);
     out->mesh = now;
     return NULL;
 }
@@ -845,16 +1144,20 @@ static Why sparser(Mem *m, const Parts *near, size_t tris, Sparse *out) {
     for (size_t i = 0; i < near->groups.n; i++) PUSH(m, groups, near->groups.p[i]);
     p.groups = groups;
     shared(&p.groups, 0, (double)tris);
+    // What each is to have at least: half its share, and a few hairs by themselves, a cat's whiskers, a hundredth of all: they are its outline, and no share of its skin.
+    Ids least_ = {0};
+    for (size_t i = 0; i < p.groups.n; i++) {
+        const Group *g = &p.groups.p[i];
+        const size_t few = g->is == A_HAIR ? g->pieces * 6 < tris / 100 ? g->pieces * 6 : tris / 100 : 0;
+        PUSH(m, least_, (uint32_t)(g->aim / 2 > few ? g->aim / 2 : few < g->tris ? few : g->tris));
+    }
     size_t left = tris;
     for (size_t i = 0; i < p.groups.n; i++) {
         Group *g = &p.groups.p[i];
         if (!g->tris) continue;
-        // What the one before could not give up the next ones do, down to half of theirs.
-        if (i) {
-            const size_t aim = g->aim;
-            shared(&p.groups, i, (double)left);
-            if (g->aim < aim / 2) g->aim = aim / 2;
-        }
+        // What the one before could not give up the next ones do.
+        if (i) shared(&p.groups, i, (double)left);
+        if (g->aim < AT(least_, i)) g->aim = AT(least_, i);
         Sparse one = {0};
         Why why = NULL;
         if (g->is == A_BODY) {
@@ -862,8 +1165,8 @@ static Why sparser(Mem *m, const Parts *near, size_t tris, Sparse *out) {
             origin_open(&from, m, &p, A_BODY, 0);
             const Mesh body = p.groups.n == 1 ? *p.of : group_of(m, &p, g);
             why = body_thinned(m, &p, &body, g->aim, &from, &one.mesh);
-            if (!why) origin_of(&from, m, &one.mesh, &one.face, &one.share);
-        } else why = g->is == A_STRIP ? strips_thinned(m, &p, g, &one) : ground_thinned(m, &p, g, out, &one);
+            if (!why) { origin_of(&from, m, &one.mesh, &one.face, &one.share); reshaded(m, &p, &from, &one.mesh, &one.face); }
+        } else why = g->is == A_STRIP || g->is == A_HAIR ? strips_thinned(m, &p, g, &one) : ground_thinned(m, &p, g, out, &one);
         if (why) return why;
         const size_t has = faces_of(&one.mesh);
         left = left > has ? left - has : 0;
@@ -891,7 +1194,9 @@ const char *door_far(Door *d) {
         Mem own;
         mem_open(&own);
         Sparse one = {0};
-        const Why why = sparser(&own, &parts, n < faces ? n > 4 ? n : 4 : faces, &one);
+        Parts at = parts;
+        at.pixel = parts.large * (float)(1u << i) / 720.f;
+        const Why why = sparser(&own, &at, n < faces ? n > 4 ? n : 4 : faces, &one);
         if (why) { const char *said = jot_fmt(m, "%s", why); mem_close(&own); return said; }
         // Which came of which is told by how many each has: v and f of all are one list.
         const size_t has = faces_of(&one.mesh);
