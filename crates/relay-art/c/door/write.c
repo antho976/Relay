@@ -20,6 +20,7 @@ const char *door_dressed(Door *d, const Bytes *bare, Bytes *out) {
     RStuffs worn;
     const char *why = stuffs_of(d, &worn);
     *out = *bare;
+    for (size_t i = 0; i < worn.n; i++) AT(worn, i).dyed |= jot_yes(jot_get(d->req, "dyed"));
     if (!why && worn.n) stuff_dressed(d->m, bare->p, bare->n, &worn, &make_stuffs, out);
     return why;
 }

@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import atexit, concurrent.futures, contextvars, ctypes, difflib, fnmatch, hashlib, inspect, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
+import atexit, base64, concurrent.futures, contextvars, ctypes, difflib, fnmatch, hashlib, inspect, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, types, urllib.parse, warnings, weakref, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -549,7 +549,7 @@ def _job(do, files, **options):
         if "out" in a:
             names.append(a["out"])
             if a["out"].endswith(".glb"):
-                a["mesh"] = read(a["out"])
+                a["mesh"] = _read(a["out"], False)
             else:
                 with np.load(_real(a["out"])) as z:
                     a["arrays"] = {k: z[k] for k in z.files}
@@ -1019,6 +1019,7 @@ class Mesh:
         self.told = {}      # what was said of the last job that made this
         self.was = None     # of surface(again=): which point of the mesh before each is, -1 for a new one
         self.hairs = []     # real hairs, of strands(real=True): each {"hair_at": (points, 3) metres, "hair_many": points of each, "hair_wide", "hair_color" (linear), "said"}
+        self.hulls, self.sockets = [], {}      # what it is collided with, meshes, and its named places, as sockets= of write() takes them: of a file that was read, or your own; write() takes them where it is given none
         self.sways, self.sway, self.loose = [], None, None      # of hung(loose=): the coarse cloths that lead it, by point which of them (0: none), and how freely each point swings
         if not _sure:
             self.right()
@@ -1092,7 +1093,7 @@ class Mesh:
     def copy(self, **new):
         o = type(self).__new__(type(self))
         _alive.add(o)
-        o.__dict__ = {k: x.copy() if isinstance(x, np.ndarray) else list(x) if isinstance(x, list) else dict(x) if k == "shapes" else x for k, x in self.__dict__.items()}
+        o.__dict__ = {k: x.copy() if isinstance(x, np.ndarray) else list(x) if isinstance(x, list) else dict(x) if k in ("shapes", "sockets") else x for k, x in self.__dict__.items()}
         # What was said when it was made is so of a copy too, unless its triangles or their places in the picture are others now.
         o.told = {} if isinstance(self.told, _Seen) or {"f", "uv"} & set(new) else dict(self.told)
         if {"f", "uv"} & set(new):
@@ -1147,6 +1148,9 @@ class Mesh:
         if wrong:
             o.told = {"wrong": wrong}
         o.hairs = self.hairs + other.hairs
+        o.hulls, o.sockets = self.hulls + other.hulls, {**other.sockets, **self.sockets}
+        if any("unhulled" in vars(m) for m in two):
+            o.unhulled = True
         if self.sways or other.sways:
             o.sways = self.sways + other.sways
             o.sway = np.concatenate([np.where(m.sway > 0, m.sway + k, 0) if m.sway is not None else np.zeros(len(m.v), int) for m, k in zip(two, (0, len(self.sways)))])
@@ -1243,6 +1247,7 @@ class Mesh:
         if of.bones is not None:
             self.bones, self.clips, self.lent = of.bones, dict(of.clips), dict(of.lent)
             self.joints, self.weights = _most(np.asarray(of.joints)[corners].reshape(len(corners), -1), (np.asarray(of.weights)[corners] * share[..., None]).reshape(len(corners), -1))
+        self.hulls, self.sockets = list(of.hulls), dict(of.sockets)
         for n, x in of.shapes.items():
             self.shapes[n] = np.einsum("nk,snkj->snj", share, _two(x, n, len(of.v))[:, corners]).astype(np.float32)
         return self
@@ -1265,6 +1270,13 @@ class Mesh:
             c = np.concatenate([m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for m in held])
             self.c = np.rint((c[corners] * share[..., None]).sum(1)).astype(np.uint8)
         one, own, tool = held[0], points < at[1], call in ("cut", "keep")
+        if any(m.hulls or m.sockets for m in held[:1 if tool else None]):
+            copies = np.unique(lies[0][own]) if lies else [0]
+            put = lies[1][copies[0]] if lies and len(copies) else np.eye(4)[:3]
+            for m in held[:1 if tool else None]:
+                _put_along(self, m, put if m is one else np.eye(4)[:3])
+            if self.hulls and (tool or len(copies) > 1):       # they were of the whole, or of one
+                self.hulls, self.unhulled = [], True
         if not any(m.bones is not None or m.shapes or m.hairs or m.sways for m in held[:1 if tool else None]):
             return
         if not own.all() and tool:
@@ -1282,7 +1294,7 @@ class Mesh:
         if one.bones is not None:
             if not own.all() and not tool:
                 raise Wrong(f"{call}: {', '.join(one.mats)} has bones, and what it is joined with has none", "body + horn.hung(body), each as it is; or join first, and rig() after it")
-            self._has(one.copy(shapes={}), corners, share)
+            self._has(one.copy(shapes={}, hulls=self.hulls, sockets=self.sockets), corners, share)
         elif lost := [", ".join(m.mats) for m in held if m.bones is not None] if not tool else ():
             self._tell(f"{call}: {'; '.join(lost)} has bones, and what comes has none. Fix: join first, and rig() after it; or body + horn.hung(body)")
         if held[0].sways:
@@ -2241,6 +2253,8 @@ class Mesh:
         and begins again, 0 beside 1, is led on over that seam; to say it yourself: {"along": (x, P)}, P its whole turn (one, or by point).
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open, by what stands within 10 cm, of a large thing within a twentieth of it ("ao=1": 1 m). What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
+        if high is not None and not isinstance(high, Mesh) or isinstance(size, Mesh):
+            raise Wrong(f"bake: high is {type(high).__name__}, and it is one mesh" + (", with the size after it" if isinstance(size, Mesh) else ""), "low.bake(high, 2048), and of several low.bake(a + b, 2048)")
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
         if high is not None and any(x.split("=")[0] == "normal" for x in want):
@@ -2613,6 +2627,11 @@ class Mesh:
     def _far(self, tris, sharp, looks):
         # What mirrors, glass or as smooth as a wet eye, has to stay round.
         wet = [i for i, n in enumerate(self.mats) if (x := looks.get(n)) and np.ndim(x.get("glass", 0)) + np.ndim(x.get("rough", 1)) == 0 and (x.get("glass") or x.get("rough", 1) <= .1)]
+        few = np.atleast_1d(_numbers("far", "tris", tris))
+        if few.ndim != 1 or not len(few) or not (few > 0).all() or ((few > 1) & (few < 4)).any():
+            raise Wrong(f"far={_short(str(_plain(few)))}: each is a share of its triangles, up to 1, or how many", "far=(.5, .2, .05)")
+        if (few > 1).all() and few[0] <= 100 and len(self.f) > 100 * few[0]:
+            _shown({"wrong": [f"far={_plain(few)} is so many triangles, of {len(self.f)}. Fix: {_plain(few / 100)} for per cent"]})
         r = _job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp, wet=wet)
         o, at, told = self._several(r, self.mats), 0, _shown({k: r[k] for k in ("wrong",) if k in r})
         for m in o:
@@ -2648,17 +2667,24 @@ class Mesh:
         if b is None:
             raise Wrong("posed: it has no bones", "m.rig() first, or .hold(bones)")
         if isinstance(turns, str):
-            c = self._clip(turns)
-            by = _stances(b, c, [min(int(round(time * c.get("fps", 30))), len(c["turn"]) - 1)])[0]
-        else:
-            for n in turns:
-                if n not in b.names:
-                    raise Wrong(f"there is no bone {n}; there are {', '.join(b.names)}")
-            t = np.zeros((1, len(b), 3), np.float32)
-            for n, x in turns.items():
-                t[0, b.names.index(n)] = x
-            by = _stances(b, {"turn": t}, [0])[0]
-        return self.copy(v=_bent(self, by), n=None, t=None)
+            c, m = _at_time(self._clip(turns), time), self
+            if much := {n: float(x[0]) for n, x in c.get("shapes", {}).items() if n in self.shapes and x[0]}:
+                m = self.shaped(**much)
+            return m.copy(v=_bent(m, _stances(b, c, [0])[0]), n=None, t=None)
+        if not isinstance(turns, dict):
+            raise Wrong(f"posed: {type(turns).__name__} says no turns", 'posed({"arm_01_l": (0, 60, 0)}), or the name of a clip and a time: posed("Walk", 1.2)')
+        t = np.zeros((1, len(b), 3), np.float32)
+        for n, x in turns.items():
+            if n not in b.names:
+                raise Wrong(f"there is no bone {n}; there are {', '.join(b.names)}")
+            try:
+                good = np.shape(x) == (3,) and np.isfinite(_f64(x)).all()
+            except (TypeError, ValueError):
+                good = False
+            if not good:
+                raise Wrong(f"posed: {n} is {_short(repr(x))}, and a turn is three numbers, degrees about its own x, y and z", f'{{"{n}": (0, {x:g}, 0)}}' if isinstance(x, (int, float)) and x == x else None)
+            t[0, b.names.index(n)] = x
+        return self.copy(v=_bent(self, _stances(b, {"turn": t}, [0])[0]), n=None, t=None)
 
     def shaped(self, **much):
         """A copy with its shapes so far on: m.shaped(blink=1, jaw=.4), to look at; posed() after it."""
@@ -2837,9 +2863,9 @@ class Mesh:
 
     def write(self, path, mats=None, far=None, collide=None, sockets=None, clips=None, shapes=None, sharp=50, jpeg=None, hides=None):
         """A .glb, its points as they are. mats: {"Oak": {"color": picture or "#8a6b4f", "normal", "rough", "metal", "ao", "glow": pictures or numbers, and what
-        material() takes: glass=1, sheer=.5, cut=.4, two_sided=True ..}}. far: meshes, or as far() takes; <name>_LOD1.glb .. beside it. jpeg=92: colour and roughness/metal as JPEG, half the
+        material() takes: glass=1, sheer=.5, cut=.4, two_sided=True ..}}. far: meshes, or as far() takes; <name>_LOD1.glb .. beside it, without pictures: the first's serve all. jpeg=92: colour and roughness/metal as JPEG, half the
         file or less; normals and cut-outs stay PNG. collide: a word of
-        collide(), or meshes. sockets: {"grip": (x, y, z)}. With bones: clips {"Wave": {"turn": (frames, bones, 3) degrees or 4, "move": (.., 3), "fps": 30,
+        collide(), or meshes. sockets: {"grip": (x, y, z)}. Left out: .hulls and .sockets, as read() gives them. With bones: clips {"Wave": {"turn": (frames, bones, 3) degrees or 4, "move": (.., 3), "fps": 30,
         "loop": True, "shapes": {"blink": (frames,)}}}, from how the bones stand, else m.clips; shapes {"smile": (n, 3)}, how far each point goes, else m.shapes; one of (2, n, 3), as an opening's to()
         gives, is written as two, blink and blink_mid: when blink is at x that is at 4 x (1 - x), in clips by itself. The files written, a list.
         hides=body.under(..): what of that body this outfit hides, as <name>_Hides.png in the body's uv, black is hidden: ue_model {art, on: "the body"} takes it, and MetaHuman's Hidden Face Map.
@@ -2855,6 +2881,10 @@ class Mesh:
                 self.told = alone.told
                 return done
         shapes, clips = _keyed(self.shapes if shapes is None else shapes, self._own_clips() if clips is None else clips, len(self.v))
+        if not stem.startswith(_FOLDER + "/"):
+            for x in [_shape_odd(k, x, self.v) for k, x in shapes.items() if not k.endswith("_mid")] + [_clip_odd(k, x if isinstance(x, dict) else {"turn": x}, self.bones) for k, x in clips.items() if self.bones is not None]:
+                if x:
+                    self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
         used = [n for i, n in enumerate(self.right().mats) if (self.mat == i).any()]
         for n in mats or {}:
             if n not in used:
@@ -2872,8 +2902,9 @@ class Mesh:
         seen = None
         if self.c is not None:
             # A .glb's material knows no colours by point; one that all points of a stuff have is its colour.
-            lost, all_ = [], self._shades()
-            for n in (n for n in used if not {"color", "like", "glass"} & set(mats[n])):
+            # Those of a file that had them so go back as they came.
+            lost, all_, dyed = [], self._shades(), [n for n in used if isinstance(x := mats[n].get("came"), _Came) and x.get("dyed")]
+            for n in (n for n in used if n not in dyed and not {"color", "like", "glass"} & set(mats[n])):
                 x = np.unique(all_[np.unique(self.f[self.mat == self.mats.index(n)])], axis=0)
                 if len(x) == 1:
                     mats[n]["color"] = "#%02x%02x%02x" % tuple(x[0])
@@ -2886,6 +2917,10 @@ class Mesh:
             elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
+            if dyed:
+                its = self.f[np.isin(self.mat, [self.mats.index(n) for n in dyed])]
+                seen = np.full_like(all_, 255) if seen is None else seen
+                seen[its] = all_[its]
         for n in used:
             if "sheen_color" not in mats[n] and ("sheen" in mats[n] or "like" in mats[n]) and np.ndim(mats[n].get("color")) == 3 and self.uv is not None:
                 mats[n]["sheen_color"] = _nap(self, n, mats[n]["color"])
@@ -2894,6 +2929,10 @@ class Mesh:
         for x in (_unlooked(self, used, mats), _sunk(self, used), _lit_through(self, used, mats)):
             if x:
                 self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
+        for n in used:
+            x = mats[n].get("color")
+            if np.ndim(x) == 3 and getattr(x, "dtype", None) == np.uint8 and np.size(x) and np.max(x) == 1 and np.mean(x[::7, ::7] == 1) > .05:
+                self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f"{n}: its color is uint8 and goes up to 1 of 255: black. Fix: np.uint8(it * 255) of floats, or the floats as they are"]})["wrong"]]})
         a, says, pics = self._arrays("n", "mat"), "", {}
         if seen is not None:
             a["c"] = seen
@@ -2905,6 +2944,8 @@ class Mesh:
         files = [a, pics]
         if self.bones is not None:
             b = self.bones
+            if seen is not None and a.pop("c") is not None:
+                pics["says"], o["dyed"] = np.float32(np.c_[_light(seen / 255.), np.ones(len(seen))]), True
             pics.update(up=b.up, at=b.at, turn=b.turn, j=np.asarray(self.joints, np.int64), w=np.asarray(self.weights, np.float32))
             o.update(bones=b.names, clips=list(clips or {}), shapes=list(shapes or {}), clip=[])
             for i, c in enumerate((clips or {}).values()):
@@ -2922,13 +2963,21 @@ class Mesh:
                 o["clip"].append({"fps": c.get("fps", 30), "loop": bool(c.get("loop", False))})
             for i, s in enumerate((shapes or {}).values()):
                 pics[f"shape{i}"] = np.asarray(s, np.float32)
-            if collide is not None or sockets:
+            if collide or sockets:
                 raise Wrong("what has bones is collided with by its bones, in the engine, and a socket is a bone of it: leave out collide and sockets")
+            if self.sockets and sockets is None and not stem.startswith(_FOLDER + "/"):
+                self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f".sockets, {', '.join(list(self.sockets)[:4])}: no socket is in a file with bones, where each is a bone. Fix: a bone of that name there, or m.sockets = {{}}"]})["wrong"]]}
         else:
             if clips or shapes:
                 raise Wrong("clips and shapes go with bones: rig() first")
+            own = not stem.startswith(_FOLDER + "/")
+            sockets = self.sockets if sockets is None and own else sockets
             o["sockets"] = _plain(sockets) if sockets else None
-            hulls = self.collide(collide) if isinstance(collide, str) else list(collide or [])
+            hulls = self.hulls if collide is None and own else self.collide(collide) if isinstance(collide, str) else [] if collide is None else collide
+            if not isinstance(hulls, (list, tuple)) or not all(isinstance(h, Mesh) for h in hulls):
+                raise Wrong(f"write: collide is {type(hulls).__name__ if not isinstance(hulls, (list, tuple)) else 'a list of ' + ', '.join(sorted({type(h).__name__ for h in hulls}))}", 'collide="mesh", "convex" "hull" "box" "ball" "capsule", or a list of meshes')
+            if collide is None and own and (says := _hulls_off(self)):
+                self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [says]})["wrong"]]}
             if hulls:
                 at = np.cumsum([0] + [len(h.v) for h in hulls])
                 files.append({"v": np.concatenate([h.v for h in hulls]).astype(np.float32), "f": np.concatenate([h.f + b for h, b in zip(hulls, at)]).astype(np.uint32), "each": np.array([[len(h.v), len(h.f)] for h in hulls], np.uint32)})
@@ -2941,6 +2990,7 @@ class Mesh:
                     _heard.discard(x)
                     self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f"{n}: {x}"]})["wrong"]]}
         done = [_job("write", [x for x in files if x], **o)["path"]]
+        _put_back(_real(done[0]), mats)
         if _came and not stem.startswith(_FOLDER + "/"):
             _as_came(_real(done[0]))
         if jpeg is not None:
@@ -2953,13 +3003,19 @@ class Mesh:
                 done.append(f"{stem}_Hides.png")
                 _png(_real(done[-1]), np.repeat(_hides(hides.of, hides.hidden)[..., None], 3, 2))
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
-        for i, m in enumerate(self._far(far, 50, mats) if own else far or []):
+        away = self._far(far, 50, mats) if own else list(far or [])
+        for i, (m, near) in enumerate(zip(away, [self, *away])):
+            if len(m.f) > 1.02 * len(near.f):
+                self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f"far: number {i + 1} has {len(m.f)} triangles and the nearer one {len(near.f)}. Fix: each farther one sparser, far=(.5, .2, .05)"]})["wrong"]]}
+        for i, m in enumerate(away):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
             for n, x in plain.items():
+                if "came" in x:
+                    x["came"] = _Came({**x["came"], "pics": {}, "wraps": {}})
                 # But what is seen through is so in its own file too.
                 x.update({k: 1. if k == "glass" else float(_plane(n, k, mats[n][k]).mean()) for k in ("glass", "sheer") if np.ndim(mats.get(n, {}).get(k)) >= 2})
-            done += m.copy(looks={}, c=None, hairs=[], sways=[], sway=None, loose=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp, jpeg=jpeg)
+            done += m.copy(looks={}, c=None, hairs=[], hulls=[], sockets={}, sways=[], sway=None, loose=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp, jpeg=jpeg)
         return done
 
     def __getitem__(self, on):
@@ -2980,6 +3036,9 @@ class Mesh:
         use, f = np.unique(f, return_inverse=True)
         o = Mesh(self.v[use], f.reshape(-1, 3), mat=self.mat[on], mats=self.mats, bones=self.bones, **{k: np.asarray(x)[use] for k in ("c", "joints", "weights") if (x := getattr(self, k)) is not None},
                  **{k: x[on] for k in ("uv", "n") if (x := getattr(self, k)) is not None}, _sure=True)
+        if self.hulls or "unhulled" in vars(self):
+            o.unhulled = True
+        o.sockets = dict(self.sockets)
         o.clips, o.lent, o.looks = self.clips, dict(self.lent), {k: x for k, x in self.looks.items() if (o.mat == self.mats.index(k)).any()} if set(self.looks) <= set(self.mats) else dict(self.looks)
         o.shapes = {k: np.asarray(x)[..., use, :] for k, x in self.shapes.items()}
         if self.sways:
@@ -3582,7 +3641,9 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
     again=m: m is what it gave of this lo, hi and cell, and f was changed since in a small place: only that is made anew, and joined as all of it would be. only=(lo, hi): where; else
     it is found, but for a new loose piece. o.was: which point of m each point is, -1 for a new one."""
     global _cell
-    before, _cell = _cell, float(cell) if np.ndim(cell) == 0 else None
+    if np.ndim(lo) == 0 or np.ndim(hi) == 0 or np.ndim(cell):
+        raise Wrong("surface takes the field, two corners of a box and then how wide a cell is", "ra.surface(f, (-.1, -.1, 0), (.1, .1, .3), .002)")
+    before, _cell = _cell, float(cell)
     try:
         return _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only)
     finally:
@@ -4475,6 +4536,8 @@ def _summed(who, p, outs, ask, room=0, wide=(2, 3)):
 
 
 def _places(who, p):
+    if isinstance(p, tuple) and len(p) in (2, 3) and {np.ndim(x) for x in p} == {0, 1}:
+        p = np.stack(np.broadcast_arrays(*p), -1)                # (root, 0, 0): an array along one of them
     x = _numbers(who, "p", p, None) if not isinstance(p, np.ndarray) or p.dtype.kind not in "f" else p
     return x if x.dtype in (np.float32, np.float64) else x.astype(np.float64 if x.dtype.kind in "iu" else np.float32)
 
@@ -9284,6 +9347,17 @@ def _seen_through(name, said):
     return True
 
 
+def _a_picture(name, k, x):
+    """Refuses what is no picture: another order of its sides, or nothing in it."""
+    if np.ndim(x) < 2 and not (np.ndim(x) == 1 and len(x) not in (3, 4)) or isinstance(x, str):
+        return
+    s, deep = np.shape(x), (3, 4) if k in ("color", "normal", "glow", "dirt") else (1, 2, 3, 4)
+    if 0 in s:
+        raise Wrong(f"{name}: its {k} is {s}, and there is nothing in it")
+    if len(s) == 1 or len(s) > 3 or len(s) == 3 and s[2] not in deep or max(s[:2]) > 8192:
+        raise Wrong(f"{name}: its {k} is {s}, and a picture is (rows, columns, 3), or (rows, columns), 8192 at most", "np.moveaxis(it, 0, -1)" if len(s) == 3 and s[0] in deep and min(s[1:]) > 4 else None)
+
+
 def _stuff(name, i, said, pics):
     """The pictures of a material into `pics`, all else of it as the recipe's material() call."""
     for k in ("height", "edge", "cavity", "thin", "proud", "p", "n", "face", "mat", "mask"):
@@ -9293,6 +9367,9 @@ def _stuff(name, i, said, pics):
         if not isinstance(said.get(k), str) and np.shape(said.get(k)) == (3,):
             c = _hue(f"{name}'s {k}", said[k])
             said[k] = "#%02x%02x%02x" % tuple(c) if c.dtype == np.uint8 else tuple(float(x) for x in c)
+    said.pop("came", None)
+    for k in ("color", "normal", "glow", "rough", "metal", "ao", "glass", "sheer", "dirt"):
+        _a_picture(name, k, said.get(k))
     fades = _seen_through(name, said)
     maps = {k: said.pop(k) for k in list(said) if k in ("color", "normal", "glow", "rough", "metal", "ao", "glass") and np.ndim(said[k]) >= 2}
     if (inside := said.pop("inside", None)) is not None and "color" in maps:
@@ -9435,9 +9512,9 @@ def _as_jpeg(path, good):
     _repacked(path, j, d, new)
 
 
-def _repacked(path, j, d, new):
+def _repacked(path, j, d, new, words=False):
     """The .glb with other bytes for some of its views; all else of it byte for byte, and the file is never half written."""
-    if not new:
+    if not new and not words:
         return
     out, at, views = [], 0, j["bufferViews"]
     part = lambda v: d[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
@@ -9453,6 +9530,55 @@ def _repacked(path, j, d, new):
         f.write(struct.pack("<4sIII4s", b"glTF", 2, 28 + len(s) + at, len(s), b"JSON") + s + struct.pack("<I4s", at, b"BIN\0"))
         f.writelines(out)
     os.replace(path + ".part", path)
+
+
+def _hulls_off(m):
+    """Hulls that came with a mesh and are not its own any more, in words, or None: a piece was taken, or its points went without them."""
+    if "unhulled" in vars(m):
+        return 'collide: what it was collided with was of the whole, and is not in the file. Fix: collide="convex", or collide=() for none'
+    if not m.hulls:
+        return None
+    lo, hi = np.min([h.v.min(0) for h in m.hulls], 0), np.max([h.v.max(0) for h in m.hulls], 0)
+    a, b = (_f64(x) for x in m.bounds())
+    size, its = np.linalg.norm(b - a), np.linalg.norm(hi - lo)
+    if its > 3 * size or its < size / 30 or (np.maximum(a - hi, lo - b) > .2 * size).any():
+        return f'collide: the hulls it came with are {its:.3g} m from end to end about {_at((lo + hi) / 2)}, and it is {size:.3g} m about {_at((a + b) / 2)}. Fix: m.move(scale=) takes them along, or m.hulls = [], and collide="convex"'
+    return None
+
+
+def _shape_odd(name, x, v):
+    """A shape that is places and not ways, or goes off as nothing of its size would, in words, or None."""
+    x, size = _f64(x), float(np.linalg.norm(np.ptp(v, axis=0)))
+    there = np.abs(x - v).max(1) < 1e-6 * size
+    if there.mean() > .3 and not there.all() and np.linalg.norm(x[there], axis=1).max() > .05 * size:
+        return f"shape {name}: of {there.mean():.0%} of the points it is the place where they stand, so it says places, and is to say how far each goes. Fix: m.shapes[{name!r}] = it - m.v"
+    far = float(np.linalg.norm(x, axis=1).max())
+    return f"shape {name} goes {far:.3g} m, and all of the mesh is {size:.3g} m long. Fix: metres, and how far each point goes, not where to" if far > 3 * size else None
+
+
+def _clip_odd(name, c, b):
+    """What cannot be meant in a clip, in words, or None: only what no clip that is right would be."""
+    t = c.get("turn")
+    if t is None or len(t) < 2:
+        return None
+    t = np.asarray(t)
+    if t.shape[-1] == 4:
+        if (np.abs(np.abs(t[..., 0]) - 1) < 1e-5).mean() > .5 and not (np.abs(np.abs(t[..., 3]) - 1) < 1e-5).any():
+            return f"clip {name}: most of its turns are (1, 0, 0, 0), half a round about x as they are read. Fix: x, y, z, w, so t[..., [1, 2, 3, 0]] of turns that begin with w"
+    else:
+        most = float(np.abs(t).max())
+        near = round(np.degrees(most) / 15) * 15
+        if 0 < most < 6.4 and near and abs(most / np.radians(near) - 1) < 2e-6:
+            return f"clip {name}: its largest turn is {most:.5g} degrees, which is {near} degrees in radians. Fix: np.degrees(t)"
+    if c.get("loop"):
+        q = _f64(_quat(t) if t.shape[-1] == 3 else t / np.maximum(np.linalg.norm(t, axis=-1, keepdims=True), 1e-12))
+        turned = lambda x, y: np.degrees(2 * np.arccos(np.clip(np.abs((x * y).sum(-1)), 0, 1)))         # noqa: E731
+        step, off = turned(q[1:], q[:-1]).max(0), turned(q[-1], q[0])
+        off[np.asarray(b.up) < 0] = 0                # the whole may go on, and turn as it goes
+        k = int((off - 3 * step).argmax())
+        if off[k] > 3 * step.max() + 10:
+            return f"clip {name}: loop=True, and from its last frame to its first {b.names[k]} jumps by {off[k]:.0f} degrees, where no step of it is over {step.max():.2g}. Fix: a last frame as the first, or no loop"
+    return None
 
 
 def _large(path, jpeg):
@@ -9605,6 +9731,30 @@ def _hangs_free(m, far):
     j, w = (np.pad(q, ((0, 0), (0, 5 - q.shape[1])))[:, :5] for q in (j, w))
     j, w = j[:, :4], w[:, :4] - np.where(w[:, :1] - w[:, 4:] > 1e-3, w[:, 4:], 0)
     m.joints, m.weights = bones[j][to], (w / np.maximum(w.sum(1, keepdims=True), 1e-9))[to].astype(np.float32)
+
+
+def _at_time(clip, time):
+    """A clip's one pose after so many seconds, as a clip of one frame: between two of its own, what lies between them."""
+    if not isinstance(time, (int, float, np.number)) or not np.isfinite(time) or time < 0:
+        raise Wrong(f"posed: time is {time!r}, and it is seconds from the clip's beginning")
+    clip = clip if isinstance(clip, dict) else {"turn": clip}
+    at, o = float(time) * clip.get("fps", 30), {}
+    for k, x in (*((k, clip.get(k)) for k in ("turn", "move")), *clip.get("shapes", {}).items()):
+        if x is None:
+            continue
+        x = np.asarray(x)
+        i = min(int(at + 1e-4), len(x) - 1)
+        a, b = x[i:i + 1], x[min(i + 1, len(x) - 1)][None]
+        s = np.clip(at - i, 0, 1)
+        if s > 1e-4 and i + 1 < len(x):
+            if k == "turn":
+                a, b = (_f64(_quat(y) if y.shape[-1] == 3 else y / np.maximum(np.linalg.norm(y, axis=-1, keepdims=True), 1e-12)) for y in (a, b))
+                b = np.where((a * b).sum(-1, keepdims=True) < 0, -b, b)
+            a = a * (1 - s) + b * s
+        o.setdefault("shapes", {})[k] = a
+        if k in ("turn", "move"):
+            o[k] = o["shapes"].pop(k)
+    return o
 
 
 def _stances(b, clip, frames):
@@ -9772,6 +9922,23 @@ def _other_side(name):
     to = {"l": "r", "L": "R", "left": "right", "Left": "Right", "LEFT": "RIGHT"}
     to.update({b: a for a, b in list(to.items())})
     return re.sub(r"(?<![A-Za-z0-9])[lrLR](?![A-Za-z0-9])|(?<=[a-z0-9])[LR]$|(?<![A-Za-z])(?:left|right)(?![a-z])|(?:Left|Right)(?![a-z])|LEFT|RIGHT", lambda m: to[m[0]], name)
+
+
+def _put_along(m, of, how):
+    """What `of` is collided with and its named places, moved, turned, made larger or turned over with it, to those of m."""
+    L, d = _f64(how)[:, :3], _f64(how)[:, 3]
+    over = np.linalg.det(L) < 0
+    for h in of.hulls:
+        m.hulls.append(h.copy(v=(_f64(h.v) @ L.T + d).astype(np.float32), f=h.f[:, ::-1] if over else h.f))
+    u, _, w = np.linalg.svd(L)
+    turn = u @ w
+    across = int(np.diag(turn).argmin()) if over else None
+    for n, x in of.sockets.items():
+        two = np.ndim(x[0]) > 0
+        at, r = _f64(x[0] if two else x), _matrix(_quat(x[1] if two else (0, 0, 0)), (0, 0, 0))[:3, :3]
+        r = turn @ r @ np.diag([-1 if k == across else 1 for k in range(3)])
+        at, r = (tuple(round(float(y), k) + 0. for y in z) for z, k in ((L @ at + d, 6), (_degrees(r), 4)))
+        m.sockets.setdefault(_other_side(n) if across == 0 else n, (at, r) if any(r) else at)
 
 
 def _put(m, how):
@@ -10088,12 +10255,17 @@ def _coarser(v, f, h):
     fixed = len(seeds)
     area = np.bincount(f.reshape(-1), np.repeat(np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) / 6, 3), n)
 
+    e = e[np.argsort(e[:, 0], kind="stable")]
+    from_, many, beside = np.searchsorted(e[:, 0], np.arange(n)), np.bincount(e[:, 0], minlength=n), e[:, 1]
+
     def owned():
+        """By point the seed it is nearest to along the sheet, and how far. A point that stayed as it was last time has told its neighbours already."""
         own, far = np.full(n, -1), np.full(n, np.inf)
-        own[seeds], far[seeds], at = np.arange(len(seeds)), 0, v[seeds]
+        own[seeds], far[seeds], at, new = np.arange(len(seeds)), 0, v[seeds], np.unique(seeds)
         for _ in range(400):
-            o = own[e[:, 0]]
-            a, b = e[o >= 0, 1], o[o >= 0]
+            k = many[new]
+            a = beside[np.repeat(from_[new] - np.cumsum(k) + k, k) + np.arange(k.sum())]
+            b = np.repeat(own[new], k)
             d = np.linalg.norm(v[a] - at[b], axis=1)
             good = d < far[a] - 1e-12
             a, b, d = a[good], b[good], d[good]
@@ -10102,7 +10274,8 @@ def _coarser(v, f, h):
             s = np.lexsort((b, d, a))
             a, b, d = a[s], b[s], d[s]
             first = np.r_[True, a[1:] != a[:-1]]
-            own[a[first]], far[a[first]] = b[first], d[first]
+            new = a[first]
+            own[new], far[new] = b[first], d[first]
         return own, far
     own, far = owned()
     for _ in range(60):
@@ -10418,43 +10591,96 @@ def _swung(m, stem):
     return [file, name]
 
 
-def _moved(a, b, place, numbers, shapes):
-    """A clip of a .glb as write() takes one: from how the bones stand, turned about their own axes and moved in those of the one each hangs on. None: it moves
-    nothing. shapes: the names of those of each node, in order."""
-    on = [(place[c["target"]["node"]], c["target"]["path"], a["samplers"][c["sampler"]]) for c in a.get("channels", []) if c["target"].get("node") in place and c["target"]["path"] in ("rotation", "translation")]
-    face = [(shapes[c["target"]["node"]], a["samplers"][c["sampler"]]) for c in a.get("channels", []) if c["target"].get("node") in shapes and c["target"]["path"] == "weights"]
+def _evenly(t, asked, least):
+    """Frames a second, and how many, by which every key lies on a frame; and by how much the worst one misses, in seconds."""
+    last = float(t[-1])
+    if last <= 0:
+        return asked or 30., 1, 0.
+    d = np.diff(np.r_[0., t])
+    d = d[d > 1e-5]
+    one = 1 / float(d.min()) if len(d) else 1 / last
+    one = max(round(last * one), 1) / last if abs(last * one - round(last * one)) < .02 * max(1, last * one ** .5) else one
+    off = lambda fps: float(np.abs(t * fps - np.rint(t * fps)).max())          # noqa: E731
+    for fps in [asked or 0, *(x * k for k in range(1, 31) for x in (float(round(one)), one)), 24., 25., 30., 48., 50., 60., 90., 100., 120., 144., 240.]:
+        if (fps == asked or fps >= least) and 1 <= fps <= 240 and round(last * fps) < 36000 and off(fps) < .01:
+            return fps, int(round(last * fps)) + 1, 0.
+    many = int(np.clip(np.ceil(last * 120), 1, 35999))
+    return many / last, many + 1, off(many / last) * last / many
+
+
+def _moved(a, b, place, numbers, shapes, above, scale, says):
+    """A clip of a .glb as write() takes one: from how the bones stand, turned about their own axes and moved in those of the one each hangs on, a frame on every key. None: it moves
+    nothing. shapes: the names of those of each node, in order; above: how what each bone hangs on in the file stands; says(what): that cannot come along."""
+    on, face, odd = [], [], {}
+    for c in a.get("channels", []):
+        k, path, s = c["target"].get("node"), c["target"]["path"], a["samplers"][c["sampler"]]
+        if k in place and path in ("rotation", "translation"):
+            on.append((k, path, s))
+        elif k in shapes and path == "weights":
+            face.append((shapes[k], s))
+        elif k not in place or np.abs(numbers(s["output"]) - _f64(scale(k))).max() > 1e-4:
+            x = None if k is None else numbers(s["output"])
+            if x is None or np.ptp(x, axis=0).max() > 1e-6:
+                odd["what grows or shrinks" if path == "scale" and k in place else "what moves without being a bone"] = 1
+    for x in odd:
+        says(x)
     times = {s["input"]: numbers(s["input"]).reshape(-1).astype(np.float64) for s in [*(x[2] for x in on), *(x[1] for x in face)]}
-    if not times or max(t[-1] for t in times.values()) <= 0:
+    if not times:
         return None
-    step = min(np.diff(t).min() for t in times.values() if len(t) > 1)
-    fps = float(np.clip(round(1 / max(step, 1e-3)), 10, 120))
-    at = np.arange(int(round(max(t[-1] for t in times.values()) * fps)) + 1) / fps
+    bent = any(s.get("interpolation") in ("CUBICSPLINE", "STEP") for s in [*(x[2] for x in on), *(x[1] for x in face)])
+    extras = a["extras"] if isinstance(a.get("extras"), dict) else {}
+    fps = extras.get("fps")
+    fps, many, off = _evenly(np.unique(np.concatenate(list(times.values()))), float(fps) if isinstance(fps, (int, float)) and 1 <= fps <= 240 else None, 30 if bent else 10)
+    if off > 1e-3:
+        says(f"keys at no even times, up to {off * 1e3:.1g} ms beside a frame,")
+    at = np.arange(many) / fps
     rest = [_matrix(q, p) for q, p in zip(b.turn, b.at)]
-    rest = [np.linalg.inv(rest[u]) @ r if u >= 0 else r for u, r in zip(b.up, rest)]
-    turn, move = np.tile(np.float32([0, 0, 0, 1]), (len(at), len(b), 1)), np.zeros((len(at), len(b), 3), np.float32)
-    for k, path, s in on:
-        t, x = times[s["input"]], numbers(s["output"]).astype(np.float64)
-        x = x.reshape(len(t), -1, x.shape[1])[:, 1 if s.get("interpolation") == "CUBICSPLINE" else 0]
-        x[:, 1], x[:, 2] = -x[:, 2], x[:, 1].copy()
-        i = np.searchsorted(t, at, "right").clip(1, max(len(t) - 1, 1)) - 1
+    hangs = [np.linalg.inv(rest[u]) if u >= 0 else np.eye(4) for u in b.up]
+    rest = [h @ r for h, r in zip(hangs, rest)]
+    C = np.array([[1., 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
+    turn, move = np.tile(np.float32([0, 0, 0, 1]), (many, len(b), 1)), np.zeros((many, len(b), 3), np.float32)
+
+    def sampled(s, each=None):
+        """What a sampler says at each frame, (frames, numbers)."""
+        t, x, how = times[s["input"]], numbers(s["output"]).astype(np.float64), s.get("interpolation", "LINEAR")
+        cubic = how == "CUBICSPLINE"
+        x = x.reshape(len(t), 3 if cubic else 1, -1)
+        mid = x[:, 1 if cubic else 0]
+        i = np.searchsorted(t, at + .02 / fps, "right").clip(1, max(len(t) - 1, 1)) - 1
+        if how == "STEP":
+            return mid[np.searchsorted(t, at + .02 / fps, "right").clip(1) - 1]
         n = np.minimum(i + 1, len(t) - 1)
-        much = np.clip((at - t[i]) / np.maximum(t[n] - t[i], 1e-9), 0, 1)[:, None]
-        if s.get("interpolation") == "STEP":
-            much = (much >= 1).astype(float)
+        long = np.maximum(t[n] - t[i], 1e-9)[:, None]
+        k = np.clip((at - t[i])[:, None] / long, 0, 1)
+        if cubic:
+            return (2 * k ** 3 - 3 * k ** 2 + 1) * mid[i] + (k ** 3 - 2 * k ** 2 + k) * long * x[i, 2] + (3 * k ** 2 - 2 * k ** 3) * mid[n] + (k ** 3 - k ** 2) * long * x[n, 0]
+        if each != "turn":
+            return mid[i] * (1 - k) + mid[n] * k
+        p, q = (y / np.maximum(np.linalg.norm(y, axis=1, keepdims=True), 1e-12) for y in (mid[i], mid[n]))
+        d = (p * q).sum(1, keepdims=True)
+        q, a_ = np.where(d < 0, -q, q), np.arccos(np.clip(np.abs(d), 0, 1))
+        s_ = np.maximum(np.sin(a_), 1e-9)
+        return np.where(a_ < 1e-4, p * (1 - k) + q * k, (np.sin((1 - k) * a_) * p + np.sin(k * a_) * q) / s_)
+    for node, path, s in on:
+        k = place[node]
+        # From the axes of what it hangs on in the file, its size too, into those of the bone it hangs on here.
+        to = hangs[k] @ C @ above[node]
         if path == "translation":
-            move[:, k] = x[i] + (x[n] - x[i]) * much - rest[k][:3, 3]
+            move[:, k] = sampled(s) @ to[:3, :3].T + to[:3, 3] - rest[k][:3, 3]
             continue
-        x = x[i] * (1 - much) + x[n] * np.where((x[i] * x[n]).sum(1, keepdims=True) < 0, -much, much)
+        x = sampled(s, "turn")
         x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
-        (a_, b_, c, d), (e, f, g, h) = _turn(rest[k][:3, :3]) * [-1, -1, -1, 1], x.T
-        turn[:, k] = np.stack([d * e + a_ * h + b_ * g - c * f, d * f - a_ * g + b_ * h + c * e, d * g + a_ * f - b_ * e + c * h, d * h - a_ * e - b_ * f - c * g], 1)
+        to = to[:3, :3] @ C[:3, :3].T
+        x[:, 1], x[:, 2] = -x[:, 2], x[:, 1].copy()
+        e, f, g, h = x.T
+        for a_, b_, c, d in (_turn(to / np.maximum(np.linalg.norm(to, axis=0), 1e-30)), _turn(rest[k][:3, :3]) * [-1, -1, -1, 1]):
+            e, f, g, h = d * e + a_ * h + b_ * g - c * f, d * f - a_ * g + b_ * h + c * e, d * g + a_ * f - b_ * e + c * h, d * h - a_ * e - b_ * f - c * g
+        turn[:, k] = np.stack([e, f, g, h], 1)
     much = {}
     for names, s in face:
-        t, x = times[s["input"]], numbers(s["output"]).astype(np.float64)
-        x = x.reshape(len(t), -1, len(names))[:, 1 if s.get("interpolation") == "CUBICSPLINE" else 0]
-        i = np.searchsorted(t, at + 1e-6, "right").clip(1) - 1 if s.get("interpolation") == "STEP" else None
-        much.update({n: np.float32(np.interp(at, t, x[:, k]) if i is None else x[i, k]) for k, n in enumerate(names) if not (n.endswith("_mid") and n[:-4] in names)})
-    return {"turn": turn, "move": move, "fps": fps, **({"shapes": much} if much else {}), **({"loop": True} if a.get("extras", {}).get("loop") else {})}
+        x = sampled(s)
+        much.update({n: np.float32(x[:, k]) for k, n in enumerate(names) if not (n.endswith("_mid") and n[:-4] in names)})
+    return {"turn": turn, "move": move, "fps": fps, **({"shapes": much} if much else {}), **({"loop": True} if extras.get("loop") else {})}
 
 
 # ---- what has to work
@@ -10759,13 +10985,328 @@ def _far(x):
     return f"{x * 1e3:.2g} mm" if x < .1 else f"{x * 1e2:.3g} cm" if x < 1 else f"{x:.3g} m"
 
 
+# ---- a .glb there and back
+_SOLID = ("UCX_", "UBX_", "USP_", "UCP_")
+# What read() takes from a .glb, by its place in it, * any name and [] any of a list. All else is told, and what is of a material goes back into the file it is written to: a field that is new here and in no mesh is not lost in silence.
+_TAKEN = [re.compile("".join({"*": "[^/]+", "**": ".*"}.get(x, re.escape(x)) for x in re.split(r"(\*\*|\*)", p)) + r"\Z") for p in """
+asset/** accessors/** bufferViews/** buffers/** images/** textures/[]/source textures/[]/name textures/[]/sampler textures/[]/extensions/EXT_texture_webp/source samplers/** scene scenes/[]/nodes/[] scenes/[]/name extensionsUsed/[] extensionsRequired/[]
+nodes/[]/name nodes/[]/mesh nodes/[]/skin nodes/[]/children/[] nodes/[]/translation/[] nodes/[]/rotation/[] nodes/[]/scale/[] nodes/[]/matrix/[] nodes/[]/weights/[] nodes/[]/extras/relay/strips
+skins/[]/name skins/[]/joints/[] skins/[]/skeleton skins/[]/inverseBindMatrices
+meshes/[]/name meshes/[]/weights/[] meshes/[]/extras/targetNames/[] meshes/[]/primitives/[]/mode meshes/[]/primitives/[]/indices meshes/[]/primitives/[]/material meshes/[]/primitives/[]/targets/[]/*
+meshes/[]/primitives/[]/attributes/*
+animations/[]/name animations/[]/samplers/[]/* animations/[]/channels/[]/sampler animations/[]/channels/[]/target/node animations/[]/channels/[]/target/path animations/[]/extras/fps animations/[]/extras/loop animations/[]/extras/events/**
+materials/**""".split()]
+# What a look has in words of its own, by the extension of glTF it stands in, and by which of a look's keys it is known to have stayed as it came.
+_WORN = {"KHR_materials_transmission": (("glass",), {"transmissionFactor", "transmissionTexture"}), "KHR_materials_volume": (("glass", "depth", "inside"), {"thicknessFactor", "attenuationDistance", "attenuationColor"}),
+         "KHR_materials_ior": (("ior",), {"ior"}), "KHR_materials_clearcoat": (("coat", "coat_rough"), {"clearcoatFactor", "clearcoatRoughnessFactor"}), "KHR_materials_sheen": (("sheen", "sheen_color"), {"sheenColorFactor", "sheenRoughnessFactor"}),
+         "KHR_materials_diffuse_transmission": (("through", "sheer"), {"diffuseTransmissionFactor", "diffuseTransmissionColorFactor"}), "KHR_materials_emissive_strength": (("power",), {"emissiveStrength"})}
+_HAIR = {"KHR_materials_anisotropy", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_ior"}      # a strip's own light, which write() makes anew (stuff/dress.c)
+
+
+def _spelled(x, at=""):
+    """Every place in a .glb's words that has something in it, and what, lists as []."""
+    if isinstance(x, dict) and x:
+        for k, y in x.items():
+            yield from _spelled(y, f"{at}/{k}" if at else k)
+    elif isinstance(x, list) and x:
+        for y in x:
+            yield from _spelled(y, at + "/[]")
+    else:
+        yield at, x
+
+
+def _light(x):
+    return np.where(np.asarray(x) <= .04045, np.asarray(x) / 12.92, ((np.asarray(x) + .055) / 1.055) ** 2.4)
+
+
+def _shade(x, digits=4):
+    """One colour of a file, which is light, as a screen has it."""
+    return tuple(round(float(y * 12.92 if y <= .0031308 else 1.055 * y ** (1 / 2.4) - .055), digits) for y in x)
+
+
+def _by_number(x, by, light=False):
+    """A picture times the number that stands beside it, one a channel: of a colour it is light that is so much less."""
+    o = np.array(x)
+    for k, y in enumerate(np.broadcast_to(np.atleast_1d(by), (o.shape[2] if o.ndim == 3 else 1,))):
+        if y != 1:
+            to = np.arange(256) / 255.
+            to = _light(to) * y if light and k < 3 else to * y
+            to = np.where(to <= .0031308, to * 12.92, 1.055 * np.maximum(to, 1e-9) ** (1 / 2.4) - .055) if light and k < 3 else to
+            to = np.rint(np.clip(to, 0, 1) * 255).astype(np.uint8)
+            if o.ndim == 3:
+                o[..., k] = to[o[..., k]]
+            else:
+                o = to[o]
+    return o
+
+
+def _as_wide(x, like):
+    """One channel at the size of another picture."""
+    (h, w), (a, b) = like, x.shape
+    if (h, w) == (a, b):
+        return x
+    if not h % a and not w % b:
+        return np.repeat(np.repeat(x, h // a, 0), w // b, 1)
+    at = [np.clip((np.arange(n) + .5) * m / n - .5, 0, m - 1) for n, m in ((h, a), (w, b))]
+    (i, s), (j, t) = ((y.astype(int), y % 1) for y in at)
+    i2, j2, s = np.minimum(i + 1, a - 1), np.minimum(j + 1, b - 1), s[:, None]
+    x = x.astype(np.float32)
+    return np.uint8(np.rint((x[i][:, j] * (1 - t) + x[i][:, j2] * t) * (1 - s) + (x[i2][:, j] * (1 - t) + x[i2][:, j2] * t) * s))
+
+
+class _Came(dict):
+    """A material as its file had it, in its look as "came": what no word of a look says goes back from here, and what the maker did not change stays as it was."""
+    def __repr__(self):
+        return f"<as its file had it{': ' + ', '.join(self['more']) if self.get('more') else ''}>"
+
+
+def _look(m, image, raw, wraps):
+    """A material of a .glb as write() takes one: every number that stands beside a picture is in the picture."""
+    q, e, own = m.get("pbrMetallicRoughness", {}), m.get("extensions", {}), m.get("extras", {}).get("relay", {}) if isinstance(m.get("extras"), dict) else {}
+    own = own if isinstance(own, dict) else {}
+    strips, factor, blend = own.get("strips"), [*q.get("baseColorFactor", (1, 1, 1, 1)), 1][:4], m.get("alphaMode", "OPAQUE")
+    said = {"rough": q.get("roughnessFactor", 1.), "metal": q.get("metallicFactor", 1.)} if set(m) - {"name", "extras"} else {}
+    if "baseColorTexture" in q:
+        x = image(q["baseColorTexture"])
+        x = x[..., :3] if x.shape[2] == 4 and blend == "OPAQUE" else x        # glTF: then its alpha is nothing
+        by = factor if blend == "MASK" or x.shape[2] == 4 else factor[:3]
+        if by[-1] < 1 and len(by) == 4 and x.shape[2] == 3:
+            x = np.concatenate([x, np.full(x.shape[:2] + (1,), 255, np.uint8)], -1)
+        said["color"] = _by_number(x, by[:x.shape[2]], True) if any(y != 1 for y in by) else x
+    elif "baseColorFactor" in q:
+        said["color"] = _shade(factor[:3])
+    if "normalTexture" in m:
+        x, by = image(m["normalTexture"]), m["normalTexture"].get("scale", 1)
+        if by != 1:
+            y = (x[..., :3] / np.float32(127.5) - 1) * np.float32([by, by, 1])
+            x = np.uint8(np.rint((y / np.maximum(np.linalg.norm(y, axis=-1, keepdims=True), 1e-6) * .5 + .5) * 255))
+        said["normal"] = x
+    both = q.get("metallicRoughnessTexture")
+    if both:
+        x = image(both, True)
+        for k, c in (("rough", 1), ("metal", 2)):
+            said[k] = 0. if said[k] == 0 else x[..., c] if said[k] == 1 else _by_number(x[..., c], said[k])
+    if "occlusionTexture" in m:
+        y = x if both and raw(both) == raw(m["occlusionTexture"]) else image(m["occlusionTexture"])
+        y, by = y[..., 0], m["occlusionTexture"].get("strength", 1)
+        said["ao"] = y if by == 1 else np.uint8(np.rint(255 - (255 - y.astype(np.float32)) * by))
+        if both and y.shape != x.shape[:2]:
+            # One picture holds the three.
+            wide = tuple(np.maximum(y.shape, x.shape[:2]).tolist())
+            said.update({k: _as_wide(said[k], wide) for k in ("ao", "rough", "metal") if np.ndim(said[k]) == 2})
+    shine = [*m.get("emissiveFactor", (0, 0, 0))]
+    if any(shine):
+        if "emissiveTexture" in m:
+            x = image(m["emissiveTexture"])[..., :3]
+            said["glow"] = _by_number(x, shine, True) if any(y != 1 for y in shine) else x
+        else:
+            said["glow"] = _shade(shine)
+    if blend == "MASK":
+        said["cut"] = m.get("alphaCutoff", .5)
+    if blend == "BLEND":
+        if np.ndim(said.get("color")) == 3 and said["color"].shape[2] == 4 and not own.get("hair"):
+            said["sheer"], said["color"] = 255 - said["color"][..., 3], said["color"][..., :3]
+        elif factor[3] < 1 and np.shape(said.get("color"))[2:] != (4,):
+            said["sheer"] = round(1 - factor[3], 4)
+    if m.get("doubleSided"):
+        said["two_sided"] = True
+    if strips:
+        said["strips"] = strips
+    if own.get("soft") and "soft_on" not in own:
+        said["soft"] = own["soft"]
+    for have, of, what in (("KHR_materials_transmission", "transmissionFactor", "glass"), ("KHR_materials_clearcoat", "clearcoatFactor", "coat"), ("KHR_materials_clearcoat", "clearcoatRoughnessFactor", "coat_rough"), ("KHR_materials_ior", "ior", "ior"),
+                           ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
+        if of in e.get(have, {}) and not (strips and "KHR_materials_specular" in e and have in _HAIR) and not (what == "through" and "sheer" in said):
+            said[what] = e[have][of]
+    if said.get("coat_rough") is None and said.get("coat"):
+        said["coat_rough"] = 0.
+    if (most := max(nap := e.get("KHR_materials_sheen", {}).get("sheenColorFactor", (0,)))) > 0:
+        said["sheen"], said["sheen_color"] = most, _shade((y / most for y in nap), 5)
+    if "transmissionTexture" in e.get("KHR_materials_transmission", {}):
+        x = image(e["KHR_materials_transmission"]["transmissionTexture"])[..., 0]
+        said["glass"] = x if said.get("glass", 0) >= 1 else np.uint8(np.rint(x * float(said.get("glass", 0))))
+    far = e.get("KHR_materials_volume", {})
+    if "KHR_materials_transmission" in e and not far:
+        said["depth"] = 0                       # a pane, in glTF
+    if "attenuationDistance" in far and ("transmissionTexture" in e.get("KHR_materials_transmission", {}) or said.get("glass")):
+        said["depth"] = far["attenuationDistance"]
+        tint = _shade(far.get("attenuationColor", (1, 1, 1)))
+        if "baseColorTexture" in q:
+            said["inside"] = tint
+        if np.min(said.get("color", 1)) >= (255 if np.ndim(said.get("color")) == 3 else 1):
+            said.pop("inside", None)
+            said["color"] = tint
+    # ---- as it came: for what has no word of its own, and for what nobody changes
+    def held(x):
+        """Its words, and in the place of a picture's number whose picture it is: one of the look's own, or its bytes."""
+        if isinstance(x, list):
+            return [held(y) for y in x]
+        if not isinstance(x, dict):
+            return x
+        o = {k: held(y) for k, y in x.items()}
+        for k in ("index", "texture"):
+            if isinstance(x.get(k), int) and (k == "index" or "library" in x):
+                n = raw({"index": x[k]})
+                o[k] = next((slot for slot, t in (("normalTexture", m.get("normalTexture")), ("baseColorTexture", q.get("baseColorTexture")), ("metallicRoughnessTexture", both)) if t and raw(t) == n), n)
+                if isinstance(o[k], int):
+                    pics[n] = raw({"index": x[k]}, True)
+        return o
+    pics, more = {}, []
+    for k, x in e.items():
+        if strips and k in _HAIR:
+            continue
+        odd = set(x) - _WORN.get(k, ((), set()))[1] if isinstance(x, dict) and k in _WORN else {k}
+        more += [k.replace("KHR_materials_", "") if k not in _WORN else y for y in sorted(odd)]
+    more += sorted({k for k in set(m) - {"name", "pbrMetallicRoughness", "extensions", "extras", "normalTexture", "occlusionTexture", "emissiveTexture", "emissiveFactor", "alphaMode", "alphaCutoff", "doubleSided"}}
+                   | {k for k in set(q) - {"baseColorFactor", "baseColorTexture", "metallicFactor", "roughnessFactor", "metallicRoughnessTexture"}})
+    came = {k: held(x) for k, x in m.items() if k not in ("name", "normalTexture", "occlusionTexture", "emissiveTexture")}
+    said["came"] = _Came({"is": came, "pics": pics, "more": more, "wraps": wraps, "said": dict(said)})
+    return said
+
+
+def _same(a, b):
+    return a is b or (np.ndim(a) < 2 and np.ndim(b) < 2 and a is not None and b is not None and np.shape(a) == np.shape(b) and bool(np.all(np.asarray(a) == np.asarray(b))))
+
+
+def _put_back(path, looks):
+    """Into a .glb that was just written, what its materials had in the file they came from and a look does not say, and as it was what nobody changed."""
+    looks = {n: x for n, x in looks.items() if isinstance(x.get("came"), _Came)}
+    if not looks:
+        return
+    j, d, _ = _opened(path)
+    was, new, put = json.dumps(j), {}, {}
+    for w in j.get("materials", ()):
+        look = looks.get(w.get("name"))
+        if look is None:
+            continue
+        came, said = look["came"], look["came"]["said"]
+        m, stays = came["is"], lambda *keys: all(_same(look.get(k), said.get(k)) for k in keys)          # noqa: E731
+        slots = {"normalTexture": w.get("normalTexture"), **{k: w.get("pbrMetallicRoughness", {}).get(k) for k in ("baseColorTexture", "metallicRoughnessTexture")}}
+
+        def back(x):
+            """What was held, its pictures in this file; None for what stood on a picture that is no more."""
+            if isinstance(x, list):
+                return [back(y) for y in x]
+            if not isinstance(x, dict):
+                return x
+            o = {}
+            for k, y in x.items():
+                if k == "index" or k == "texture" and "library" in x:
+                    if isinstance(y, str):
+                        if not slots.get(y):
+                            return None
+                        o[k] = slots[y]["index"]
+                        continue
+                    if y not in came["pics"]:
+                        return None
+                    b = came["pics"][y]
+                    if b not in put:
+                        new[len(j["bufferViews"])] = b
+                        j["bufferViews"].append({"buffer": 0, "byteOffset": 0, "byteLength": 0})
+                        j.setdefault("images", []).append({"bufferView": len(j["bufferViews"]) - 1, "mimeType": "image/jpeg" if b[:2] == b"\xff\xd8" else "image/webp" if b[:4] == b"RIFF" else "image/png"})
+                        j.setdefault("textures", []).append({"source": len(j["images"]) - 1})
+                        put[b] = len(j["textures"]) - 1
+                    o[k] = put[b]
+                elif (y := back(y)) is not None:
+                    o[k] = y
+            return o
+
+        def as_was(at, of, key):
+            if key in of:
+                at[key] = back(of[key])
+            else:
+                at.pop(key, None)
+        e, had = w.setdefault("extensions", {}), m.get("extensions", {})
+        for k in {**dict.fromkeys(_WORN), **had}:
+            if look.get("strips") and k in _HAIR and (k in e or k not in had) or k == "KHR_materials_transmission" and np.ndim(look.get("glass")) >= 2:
+                continue
+            if k not in _WORN:
+                if (x := back(had[k])) is not None:
+                    e[k] = x
+            elif stays(*_WORN[k][0]):
+                as_was(e, had, k)
+            elif k in e and k in had:                       # changed in what has a word; the rest of it, a picture of where it is, is still its own
+                e[k] = {**{y: z for y, z in back(had[k]).items() if y not in _WORN[k][1]}, **e[k]}
+        if not e:
+            del w["extensions"]
+        if stays("cut", "sheer", "color", "glow"):
+            as_was(w, m, "alphaMode")
+            as_was(w, m, "alphaCutoff")
+        if stays("two_sided"):
+            as_was(w, m, "doubleSided")
+        q, p = m.get("pbrMetallicRoughness", {}), w.get("pbrMetallicRoughness", {})
+        if "baseColorTexture" not in p and stays("color", "sheer", "glass", "depth") and "baseColorFactor" in q:
+            p["baseColorFactor"] = q["baseColorFactor"]
+        if "metallicRoughnessTexture" not in p and "metallicRoughnessTexture" not in q and stays("rough", "metal"):
+            for k in ("roughnessFactor", "metallicFactor"):
+                as_was(p, q, k)
+            if "rough" not in said and not {*p} - {"baseColorFactor"} and p.get("baseColorFactor", [1, 1, 1, 1]) == [1, 1, 1, 1]:
+                w.pop("pbrMetallicRoughness", None)
+        if "emissiveTexture" not in w and "emissiveFactor" in m and "emissiveTexture" not in came["wraps"] and stays("glow"):
+            w["emissiveFactor"] = m["emissiveFactor"]
+        for at, of in ((w, m), (p, q)):
+            for k in came["more"]:
+                if k in of and k not in at and (x := back(of[k])) is not None:
+                    at[k] = x
+        extras = m.get("extras")
+        if isinstance(extras, dict):
+            x = w.setdefault("extras", {})
+            for k, y in extras.items():
+                if k != "relay" and k not in x and (y := back(y)) is not None:
+                    x[k] = y
+            if isinstance(extras.get("relay"), dict):
+                own = x.setdefault("relay", {})
+                for k, y in extras["relay"].items():
+                    if k not in own and k not in ("strips", "tint") and (k not in ("soft", "soft_on", "under", "sheer") or stays("soft", "sheer")) and (k != "under" or stays("color")):
+                        own[k] = y
+        elif extras is not None:
+            w["extras"] = extras
+        for slot, wrap in came["wraps"].items():
+            at = p if slot in ("baseColorTexture", "metallicRoughnessTexture") else w
+            if wrap and slot in at and stays(*{"baseColorTexture": ("color",), "normalTexture": ("normal",), "emissiveTexture": ("glow",), "occlusionTexture": ("ao",)}.get(slot, ("rough", "metal"))):
+                if wrap not in (of := j.setdefault("samplers", [])):
+                    of.append(wrap)
+                t = {**j["textures"][at[slot]["index"]], "sampler": of.index(wrap)}
+                if t not in j["textures"]:
+                    j["textures"].append(t)
+                at[slot]["index"] = j["textures"].index(t)
+    used = sorted({k for at, _ in _spelled({k: x for k, x in j.items() if k not in ("accessors", "bufferViews")}) for k in re.findall(r"extensions/([^/]+)", at)})
+    if used:
+        j["extensionsUsed"] = used
+    else:
+        j.pop("extensionsUsed", None)
+    if json.dumps(j) != was:
+        _repacked(path, j, d, new, True)
+
+
 def read(path):
-    """A .glb as a Mesh at rest, with its bones, clips, shapes and looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
-    b = open(_real(path), "rb").read()
+    """A .glb as a Mesh at rest, with its bones, clips, shapes and looks: what write() takes as mats, its pictures among them. .hulls: what it is collided with, meshes; .sockets: {"grip": (x, y, z) or ((x, y, z), turn
+    in degrees)}; write() puts both into the file again. What of it no mesh has is told. Any other file: ra.solid.file(path)."""
+    return _read(path)
+
+
+def _read(path, aloud=True):
+    try:
+        with open(_real(path), "rb") as f:
+            b = f.read()
+    except (OSError, TypeError) as e:
+        raise Wrong(f"read: {path!r} is no file that can be opened ({getattr(e, 'strerror', None) or 'it is no name'})", None if isinstance(e, TypeError) else f"its name from {os.path.abspath(root or '.')}, or all of it from /") from None
     if b[:4] != b"glTF":
         raise Wrong(f"{path} is no .glb", "ra.solid.file(path) reads .gltf, .fbx, .obj, .ply, .stl and .npz")
+    try:
+        return _came_in(path, b, aloud)
+    except (KeyError, IndexError, TypeError, ValueError, struct.error, UnicodeDecodeError) as e:
+        if isinstance(e, Wrong):
+            raise
+        raise Wrong(f"{path} is no whole .glb: {type(e).__name__} {e}") from e
+
+
+def _came_in(path, b, aloud):
     n = int.from_bytes(b[12:16], "little")
     j, at = json.loads(b[20:20 + n]), 28 + n
+    if packed := [x for x in j.get("extensionsRequired", ()) if x in ("KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_texture_basisu")]:
+        raise Wrong(f"{path} is packed ({', '.join(packed)}), and that is not read here", "saved once more without, by whatever made it")
+    lost, kept = [], []
 
     def part(i):
         w = j["bufferViews"][i]
@@ -10774,85 +11315,209 @@ def read(path):
     def numbers(i):
         a = j["accessors"][i]
         if "sparse" in a:
-            few, o = a["sparse"], np.zeros((a["count"], _WIDE[a["type"]]), _NUMS[a["componentType"]]) if "bufferView" not in a else flat(a)
-            at_, to = (flat({"count": few["count"], "type": k, "componentType": few[of].get("componentType", a["componentType"]), **few[of]}) for of, k in (("indices", "SCALAR"), ("values", a["type"])))
-            o[at_.reshape(-1).astype(np.int64)] = to
+            few, o = a["sparse"], flat({k: x for k, x in a.items() if k != "sparse"})
+            o = o if o.dtype.kind == "f" or not a.get("normalized") else o.astype(np.float32)
+            at_ = flat({"count": few["count"], "type": "SCALAR", **few["indices"]})
+            o[at_.reshape(-1).astype(np.int64)] = flat({"count": few["count"], "type": a["type"], "componentType": a["componentType"], "normalized": a.get("normalized", False), **few["values"]})
             return o
         return flat(a)
 
     def flat(a):
-        t, wide, (p, step) = np.dtype(_NUMS[a["componentType"]]), _WIDE[a["type"]], part(a["bufferView"])
-        rows = np.lib.stride_tricks.as_strided(np.frombuffer(p, t, offset=a.get("byteOffset", 0)), (a["count"], wide), (step or t.itemsize * wide, t.itemsize))
-        return rows / np.float32(np.iinfo(t).max) if a.get("normalized") else rows.copy()
+        t, wide = np.dtype(_NUMS[a["componentType"]]), _WIDE[a["type"]]
+        if "bufferView" not in a:
+            return np.zeros((a["count"], wide), np.float32 if a.get("normalized") else t)
+        (p, step), from_ = part(a["bufferView"]), a.get("byteOffset", 0)
+        step = step or t.itemsize * wide
+        if not a["count"]:
+            return np.zeros((0, wide), t)
+        long = (a["count"] - 1) * step + t.itemsize * wide
+        if from_ + long > len(p):
+            raise ValueError("numbers past its end")
+        rows = np.ndarray((a["count"], wide), t, p, from_, (step, t.itemsize))
+        return np.maximum(rows / np.float32(np.iinfo(t).max), -1) if a.get("normalized") else rows.copy()
+
+    def raw(of, whole=False):
+        """Which picture that is, or its bytes."""
+        t = j["textures"][of["index"]]
+        i = t["source"] if "source" in t else t["extensions"]["EXT_texture_webp"]["source"]
+        if not whole:
+            return i
+        i = j["images"][i]
+        if "bufferView" in i:
+            return bytes(part(i["bufferView"])[0])
+        if i["uri"].startswith("data:"):
+            return base64.b64decode(i["uri"].split(",", 1)[1])
+        beside = os.path.join(os.path.dirname(_real(path)), urllib.parse.unquote(i["uri"]))
+        try:
+            with open(beside, "rb") as f:
+                return f.read()
+        except OSError:
+            raise Wrong(f"{path}: its picture {i['uri']} is a file of its own, and not there", f"put it at {beside}") from None
+    seen_ = {}
 
     def image(of, rough=False):
-        p = part(j["images"][j["textures"][of["index"]]["source"]]["bufferView"])[0]
-        x = _unpacked(p)
-        if p[:2] == b"\xff\xd8":
-            _keep_came(p, x, rough)
-        return x
+        i = raw(of)
+        if i not in seen_:
+            p = raw(of, True)
+            seen_[i] = x = _unpacked(p)
+            if p[:2] == b"\xff\xd8":
+                _keep_came(p, x, rough)
+        return seen_[i]
     nodes, up = j.get("nodes", []), {}
     for i, x in enumerate(nodes):
         up.update((k, i) for k in x.get("children", []))
+
+    def own(i):
+        x, m = nodes[i], np.eye(4)
+        if "matrix" in x:
+            return _f64(x["matrix"]).reshape(4, 4).T
+        q = _f64(x.get("rotation", (0, 0, 0, 1)))
+        m = _matrix(q / max(np.linalg.norm(q), 1e-12), x.get("translation", (0, 0, 0)))
+        m[:3, :3] = m[:3, :3] * _f64(x.get("scale", (1, 1, 1)))
+        return m
 
     def stands(i):
         """Where a node stands in the model, 4 by 4."""
         o = np.eye(4)
         while i is not None:
-            x, m = nodes[i], np.eye(4)
-            if "matrix" in x:
-                m = _f64(x["matrix"]).reshape(4, 4).T
-            else:
-                m = _matrix(_f64(x.get("rotation", (0, 0, 0, 1))), x.get("translation", (0, 0, 0)))
-                m[:3, :3] = m[:3, :3] * _f64(x.get("scale", (1, 1, 1)))
-            o, i = m @ o, up.get(i)
+            o, i = own(i) @ o, up.get(i)
         return o
-    v, f, uv, nn, c, mat, held, goes, many = [], [], [], [], [], [], [], {}, 0
-    seen = [i for i, x in enumerate(nodes) if "mesh" in x and not x.get("name", "").startswith(("UCX_", "UBX_", "USP_", "UCP_")) and not x.get("name", "").endswith(("-colonly", "-convcolonly"))]
-    skins = {nodes[i]["skin"] for i in seen if "skin" in nodes[i]}
-    boned = len(skins) == 1 and all("skin" in nodes[i] for i in seen)
-    if skins and not boned:
-        _shown({"wrong": [f"{path}: " + ("it has several skeletons" if len(skins) > 1 else "only some of it hangs on bones") + ", and they are not read"]})
+    called = lambda i: nodes[i].get("name", "")          # noqa: E731
+    hull = [i for i, x in enumerate(nodes) if "mesh" in x and (called(i).startswith(_SOLID) or called(i).endswith(("-colonly", "-convcolonly")))]
+    seen = [i for i, x in enumerate(nodes) if "mesh" in x and i not in hull]
+    grips = [i for i, x in enumerate(nodes) if "mesh" not in x and called(i).startswith("SOCKET_")]
+    if not seen:
+        raise Wrong(f"{path} has no mesh")
+    # ---- bones: those of every skin, and what moves them from above
+    bones = list(dict.fromkeys(k for i in seen if "skin" in nodes[i] for k in j["skins"][nodes[i]["skin"]]["joints"]))
+
+    def over(k, among):
+        """The next of those that it hangs on, or None."""
+        k = up.get(k)
+        while k is not None and k not in among:
+            k = up.get(k)
+        return k
+    if bones:
+        above = {k for i in bones for k in _above(up, i)} - set(bones)
+        for a in j.get("animations", []):
+            for c in a.get("channels", []):
+                k = c["target"].get("node")
+                if k in above and c["target"]["path"] in ("rotation", "translation") and k not in bones:
+                    x = numbers(a["samplers"][c["sampler"]]["output"])
+                    if np.ptp(x, axis=0).max() > 1e-6:
+                        bones.append(k)
+        bones += [i for i in grips if over(i, set(bones)) is not None]
+        grips = [i for i in grips if i not in bones]
+    depth = {k: len(_above(up, k)) for k in bones}
+    order = bones if all((o := over(k, set(bones))) is None or bones.index(o) < i for i, k in enumerate(bones)) else sorted(bones, key=lambda k: depth[k])
+    place = {k: i for i, k in enumerate(order)}
+    # ---- materials: each a name of its own
+    mats, names = [*j.get("materials", [])], []
+    if not mats or any("material" not in p for i in seen for p in j["meshes"][nodes[i]["mesh"]]["primitives"]):
+        mats.append({})
+    for m in mats:
+        name, k = m.get("name") or "Body", 2
+        while name in names:
+            name, k = f"{m.get('name') or 'Body'}_{k}", k + 1
+        names.append(name)
+    # Of several uv a triangle has the one its pictures lie by.
+    lies = []
+    for m, name in zip(mats, names):
+        q = m.get("pbrMetallicRoughness", {})
+        infos = [x for x in (q.get("baseColorTexture"), m.get("normalTexture"), q.get("metallicRoughnessTexture"), m.get("occlusionTexture"), m.get("emissiveTexture"), m.get("extensions", {}).get("KHR_materials_transmission", {}).get("transmissionTexture")) if x]
+        by = [((t := x.get("extensions", {}).get("KHR_texture_transform", {})).get("texCoord", x.get("texCoord", 0)), (*t.get("offset", (0, 0)), t.get("rotation", 0), *t.get("scale", (1, 1)))) for x in infos]
+        if len(set(by)) > 1:
+            lost.append(f"that the pictures of {name} lie by {'several uv' if len({x for x, _ in by}) > 1 else 'uv turned or scaled each in its own way'} (all lie by its first here)")
+        lies.append(by[0] if by else (0, (0, 0, 0, 1, 1)))
+    v, f, uv, nn, c, mat, held, goes, many, dyed, still, outside, ways = [], [], [], [], [], [], [], {}, 0, set(), {}, set(), 0
     for i in seen:
         node, of = nodes[i], stands(i)
+        mesh = j["meshes"][node["mesh"]]
         if "skin" in node:
-            bones = j["skins"][node["skin"]]["joints"]
-            back = numbers(j["skins"][node["skin"]]["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1) if "inverseBindMatrices" in j["skins"][node["skin"]] else np.eye(4)[None]
-            by = np.stack([stands(k) for k in bones]) @ back
-        for p in j["meshes"][node["mesh"]]["primitives"]:
+            skin = j["skins"][node["skin"]]
+            to = np.array([place[k] for k in skin["joints"]])
+            back = numbers(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1) if "inverseBindMatrices" in skin else np.eye(4)[None]
+            by = np.stack([stands(k) for k in skin["joints"]]) @ back
+        elif bones:
+            hangs = i if i in place else over(i, place)
+            if hangs is None:
+                lost.append(f"that {called(i) or mesh.get('name', 'a part')} hangs on no bone (it goes with {nodes[order[0]].get('name', 'the first')} here)")
+        for p in mesh["primitives"]:
             a = p["attributes"]
             if p.get("mode", 4) != 4:
                 raise Wrong(f"{path}: a part of it is no plain triangles", "ra.solid.file(path)")
             x = numbers(a["POSITION"]).astype(np.float64)
             k = numbers(p["indices"]).astype(np.int64).reshape(-1, 3) if "indices" in p else np.arange(len(x)).reshape(-1, 3)
+            if not len(k):
+                continue
             if "skin" in node:
-                g, w = (np.concatenate([numbers(a[f"{x}_{i}"]) for i in range(4) if f"{x}_{i}" in a], 1) for x in ("JOINTS", "WEIGHTS"))
+                g, w = (np.concatenate([numbers(a[f"{x}_{i}"]) for i in range(8) if f"{x}_{i}" in a], 1) for x in ("JOINTS", "WEIGHTS"))
                 g, w = _most(g.astype(np.int64), w.astype(np.float64)) if g.shape[1] > 4 else (g.astype(np.int64), w.astype(np.float64) / np.maximum(w.sum(1, keepdims=True), 1e-9))
                 m = np.einsum("nk,nkij->nij", w, by[g])
-                held.append(np.c_[g, w])
+                held.append(np.c_[to[g], w])
             else:
                 m = np.broadcast_to(of, (len(x), 4, 4))
+                if bones:
+                    held.append(np.tile([place[hangs] if hangs is not None else 0, 0, 0, 0, 1, 0, 0, 0], (len(x), 1)))
             flips = np.linalg.det(m[0, :3, :3]) < 0
             y = np.einsum("nij,nj->ni", np.linalg.inv(m[:, :3, :3]).transpose(0, 2, 1), numbers(a["NORMAL"]).astype(np.float64)) if "NORMAL" in a else None
             x = np.einsum("nij,nj->ni", m[:, :3, :3], x) + m[:, :3, 3]
             k = k[:, ::-1] if flips else k
             v.append(np.c_[x[:, 0], -x[:, 2], x[:, 1]].astype(np.float32))
             f.append(k + many)
-            for t, name in zip(p.get("targets", []), j["meshes"][node["mesh"]].get("extras", {}).get("targetNames", [])):
+            for t, name in zip(p.get("targets", []), _shape_names(mesh, p)):
                 if "POSITION" in t:
                     q = np.einsum("nij,nj->ni", m[:, :3, :3], numbers(t["POSITION"]))
                     goes.setdefault(name, []).append((many, np.c_[q[:, 0], -q[:, 2], q[:, 1]].astype(np.float32)))
             many += len(x)
-            mat.append(np.full(len(k), p.get("material", 0)))
-            uv.append(numbers(a["TEXCOORD_0"])[k] if "TEXCOORD_0" in a else None)
-            c.append(numbers(a["COLOR_0"])[:, :3].astype(np.float32) if "COLOR_0" in a else np.ones((len(x), 3), np.float32))
+            stuff = p.get("material", len(mats) - 1)
+            mat.append(np.full(len(k), stuff))
+            of_, (dx, dy, turn, sx, sy) = lies[stuff]
+            at_ = f"TEXCOORD_{of_}" if f"TEXCOORD_{of_}" in a else "TEXCOORD_0"
+            if at_ in a:
+                q = numbers(a[at_]).astype(np.float32)
+                if (dx, dy, turn, sx, sy) != (0, 0, 0, 1, 1):
+                    q = _f64(q) * (sx, sy)
+                    q = np.stack([q[:, 0] * np.cos(turn) + q[:, 1] * np.sin(turn) + dx, q[:, 1] * np.cos(turn) - q[:, 0] * np.sin(turn) + dy], 1).astype(np.float32)
+                if q.min() < -1e-3 or q.max() > 1.001:
+                    outside.add(stuff)
+                uv.append(q[k])
+            else:
+                uv.append(None)
+            hue = numbers(a["COLOR_0"]).astype(np.float32) if "COLOR_0" in a else None
+            c.append(np.ones((len(x), 3), np.float32) if hue is None else hue[:, :3])
+            if hue is not None and hue[:, :3].min() < 1:
+                dyed.add(stuff)
+            if hue is not None and hue.shape[1] == 4 and hue[:, 3].min() < .999:
+                still["how far its points are seen through (COLOR_0)"] = 1
+            ours = (mats[stuff].get("extras") or {}).get("relay") if isinstance(mats[stuff].get("extras"), dict) else None
+            for n_, i_ in a.items():
+                if n_.startswith("TEXCOORD_") and isinstance(ours, dict) and ours.get("strips"):
+                    continue                        # ours, of hair: write() works it out again
+                if n_ not in ("POSITION", "NORMAL", "TANGENT", "COLOR_0", at_) and not n_.startswith(("JOINTS_", "WEIGHTS_")):
+                    q = numbers(i_)
+                    # One that says nothing, or the same again, is no loss.
+                    if np.ptp(q, axis=0).max(initial=0) > 1e-6 and not (n_.startswith("TEXCOORD_") and at_ in a and np.allclose(q, numbers(a[at_]), atol=1e-5)):
+                        still[{"TEXCOORD": "another uv", "COLOR": "more colours by point"}.get(n_.rsplit("_", 1)[0], "numbers by point") + f" ({n_})"] = 1
             nn.append(None if y is None else (np.stack([y[:, 0], -y[:, 2], y[:, 1]], -1) / np.maximum(np.linalg.norm(y, axis=1, keepdims=True), 1e-30))[k].astype(np.float32))
+            bare = np.ones((len(k), 3), bool) if y is None else ~(np.abs(nn[-1]).max(2) > .1)
+            if bare.any():                          # a corner without a way, or with one that is no number: that of its triangle
+                q = np.cross(v[-1][k[:, 1]] - v[-1][k[:, 0]], v[-1][k[:, 2]] - v[-1][k[:, 0]]).astype(np.float64)
+                long = np.linalg.norm(q, axis=1, keepdims=True)
+                q = np.where(long > 0, q / np.maximum(long, 1e-30), (0, 0, 1)).astype(np.float32)
+                if y is None:
+                    nn[-1] = np.repeat(q[:, None], 3, 1)
+                else:
+                    nn[-1][bare] = np.broadcast_to(q[:, None], nn[-1].shape)[bare]
+            ways += y is not None
+        if any(node.get("weights", mesh.get("weights", ()))):
+            still["how far its shapes are on at rest"] = 1
     if not v:
         raise Wrong(f"{path} has no mesh")
     v, f = np.concatenate(v), np.concatenate(f)
     # One point where corners meet, but not of what is held or coloured otherwise there.
-    shades = np.concatenate(c) if any(x.min() < 1 for x in c) else None
-    held = np.concatenate(held) if boned else None
+    shades = np.concatenate(c) if dyed else None
+    held = np.concatenate(held) if bones else None
     far = {}
     for name, l in goes.items():
         far[name] = np.zeros_like(v)
@@ -10861,84 +11526,102 @@ def read(path):
     apart = np.round(np.concatenate(list(far.values()), 1) @ np.random.default_rng(1).random((3 * len(far), 1)) * 1e5).astype(np.float32) if far else None      # nor of what goes elsewhere
     _, one, to = np.unique(np.concatenate([x for x in (v, shades, held, apart) if x is not None], 1), axis=0, return_index=True, return_inverse=True)
     f = to.reshape(-1)[f]
-    o = Mesh(v[one], f, n=np.concatenate(nn) if all(x is not None for x in nn) else None, c=None if shades is None else _screen(shades[one]), mat=np.concatenate(mat),
-             mats=[m.get("name", "Body") for m in j.get("materials", [{}])], _sure=True)
+    o = Mesh(v[one], f, n=np.concatenate(nn) if ways else None, c=None if shades is None else _screen(shades[one]), mat=np.concatenate(mat), mats=names, _sure=True)
     for name, x in far.items():
         if not (name.endswith("_mid") and name[:-4] in far):
             o.shapes[name] = np.stack([x[one] / 2 + (far[name + "_mid"][one] if name + "_mid" in far else 0), x[one]]).astype(np.float32)
-    if boned:
-        # Each after the one it hangs on; what lies between two of them, and is no bone, is left out.
-        def over(k):
-            k = up.get(k)
-            while k is not None and k not in bones:
-                k = up.get(k)
-            return -1 if k is None else k
-        order, depth = [], {}
-        for k in bones:
-            q, n_ = k, 0
-            while q != -1:
-                q, n_ = over(q), n_ + 1
-            depth[k] = n_
-        order = bones if all(over(k) == -1 or bones.index(over(k)) < i for i, k in enumerate(bones)) else sorted(bones, key=lambda k: depth[k])
-        place = {k: i for i, k in enumerate(order)}
+    clips = j.get("animations", [])
+    if bones:
         g = [stands(k) for k in order]
         turn = [_turn(m[:3, :3] / np.maximum(np.linalg.norm(m[:3, :3], axis=0), 1e-30)) for m in g]
-        o.bones = Bones([nodes[k].get("name", f"bone_{k}") for k in order], [place.get(over(k), -1) for k in order], [(m[0, 3], -m[2, 3], m[1, 3]) for m in g], [(x, -z, y, w) for x, y, z, w in turn])
-        o.joints, o.weights = np.array([place[k] for k in bones])[held[one, :4].astype(np.int64)], held[one, 4:].astype(np.float32)
-        named = {i: n for i in seen if (n := j["meshes"][nodes[i]["mesh"]].get("extras", {}).get("targetNames"))}
-        o.clips = {a.get("name", f"clip{i}"): x for i, a in enumerate(j.get("animations", [])) if (x := _moved(a, o.bones, place, numbers, named))}
+        called_ = []
+        for k in order:
+            name, n_ = nodes[k].get("name") or f"bone_{k}", 2
+            while name in called_:
+                name, n_ = f"{nodes[k].get('name') or f'bone_{k}'}_{n_}", n_ + 1
+            called_.append(name)
+        o.bones = Bones(called_, [place.get(over(k, place), -1) for k in order], [(m[0, 3], -m[2, 3], m[1, 3]) for m in g], [(x, -z, y, w) for x, y, z, w in turn])
+        o.joints, o.weights = held[one, :4].astype(np.int64), held[one, 4:].astype(np.float32)
+        named = {i: _shape_names(j["meshes"][nodes[i]["mesh"]]) for i in seen if any("targets" in p for p in j["meshes"][nodes[i]["mesh"]]["primitives"])}
+        from_ = {k: stands(up[k]) if k in up else np.eye(4) for k in order}
+        for i, a in enumerate(clips):
+            name, n_ = a.get("name") or f"clip{i}", 2
+            while name in o.clips:
+                name, n_ = f"{a.get('name') or f'clip{i}'}_{n_}", n_ + 1
+            x = _moved(a, o.bones, place, numbers, named, from_, lambda k: nodes[k].get("scale", (1, 1, 1)), lambda says: still.setdefault(f"{says} in {name}", 1))
+            if x:
+                o.clips[name] = x
+    elif clips:
+        still[f"{len(clips)} clip{'s' if len(clips) > 1 else ''}: what moves there is no bone"] = 1
     if all(x is not None for x in uv):
         o.uv = np.concatenate(uv) * np.float32([1, -1]) + np.float32([0, 1])
+    elif any(x is not None for x in uv):
+        # What has none lies in one place.
+        o.uv = np.concatenate([np.zeros((len(x), 3, 2), np.float32) if y is None else y * np.float32([1, -1]) + np.float32([0, 1]) for x, y in zip(mat, uv)])
     o.looks = {}
-    for m in j.get("materials", []):
-        q, e, s = m.get("pbrMetallicRoughness", {}), m.get("extensions", {}), {}
-        said = {"rough": q.get("roughnessFactor", 1.), "metal": q.get("metallicFactor", 1.)} if q else {}
-        if "baseColorTexture" in q:
-            said["color"] = image(q["baseColorTexture"])
-        elif "baseColorFactor" in q:
-            said["color"] = tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 4) for x in q["baseColorFactor"][:3])
-        if "normalTexture" in m:
-            said["normal"] = image(m["normalTexture"])
-        if "metallicRoughnessTexture" in q:
-            x = image(q["metallicRoughnessTexture"], True)
-            said.update(rough=x[..., 1], metal=x[..., 2])
-            if "occlusionTexture" in m:
-                said["ao"] = x[..., 0]
-        if "emissiveTexture" in m:
-            said["glow"] = image(m["emissiveTexture"])
-        if m.get("alphaMode") == "MASK":
-            said["cut"] = m.get("alphaCutoff", .5)
-        if m.get("alphaMode") == "BLEND" and q.get("baseColorFactor", [1])[-1] < 1:
-            said["sheer"] = round(1 - q["baseColorFactor"][-1], 4)
-        if m.get("alphaMode") == "BLEND" and np.ndim(said.get("color")) == 3 and said["color"].shape[2] == 4 and not m.get("extras", {}).get("relay", {}).get("hair"):
-            said["sheer"], said["color"] = 255 - said["color"][..., 3], said["color"][..., :3]
-        if m.get("doubleSided"):
-            said["two_sided"] = True
-        if (strips := m.get("extras", {}).get("relay", {}).get("strips")):
-            said["strips"] = strips
-        if (soft := m.get("extras", {}).get("relay", {}).get("soft")) and "soft_on" not in m["extras"]["relay"]:
-            said["soft"] = soft
-        o.looks[m.get("name", "Body")] = said
-        for have, of, what in (("KHR_materials_transmission", "transmissionFactor", "glass"), ("KHR_materials_clearcoat", "clearcoatFactor", "coat"), ("KHR_materials_clearcoat", "clearcoatRoughnessFactor", "coat_rough"), ("KHR_materials_ior", "ior", "ior"),
-                               ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
-            if of in e.get(have, {}) and not (strips and "KHR_materials_specular" in e and have in ("KHR_materials_clearcoat", "KHR_materials_ior")):     # that is a hair's own light (stuff/dress.c)
-                said[what] = e[have][of]
-        if (most := max(nap := e.get("KHR_materials_sheen", {}).get("sheenColorFactor", (0,)))) > 0:
-            said["sheen"], said["sheen_color"] = most, tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 5) for x in (y / most for y in nap))
-        if "transmissionTexture" in e.get("KHR_materials_transmission", {}):
-            x = image(e["KHR_materials_transmission"]["transmissionTexture"])[..., 0]
-            said["glass"] = x if said.get("glass", 0) >= 1 else np.uint8(np.rint(x * float(said.get("glass", 0))))
-        far = e.get("KHR_materials_volume", {})
-        if "KHR_materials_transmission" in e and not far:
-            said["depth"] = 0                       # a pane, in glTF
-        if "attenuationDistance" in far and ("transmissionTexture" in e.get("KHR_materials_transmission", {}) or said.get("glass")):
-            said["depth"] = far["attenuationDistance"]
-            if "baseColorTexture" in q:
-                said["inside"] = tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 4) for x in far.get("attenuationColor", (1, 1, 1)))
-            if np.min(said.get("color", 1)) >= (255 if np.ndim(said.get("color")) == 3 else 1):
-                said.pop("inside", None)
-                said["color"] = tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 4) for x in far.get("attenuationColor", (1, 1, 1)))
+    for k, (m, name) in enumerate(zip(mats, names)):
+        if k == len(j.get("materials", [])):
+            continue                # of what has no material nothing is known
+        q, wraps = m.get("pbrMetallicRoughness", {}), {}
+        for slot, t in (("baseColorTexture", q.get("baseColorTexture")), ("metallicRoughnessTexture", q.get("metallicRoughnessTexture")), *((x, m.get(x)) for x in ("normalTexture", "occlusionTexture", "emissiveTexture"))):
+            if t:
+                s = j["samplers"][j["textures"][t["index"]]["sampler"]] if "sampler" in j["textures"][t["index"]] else {}
+                # How a picture goes on past its edge is asked only where uv go there; and dots that stay dots.
+                wraps[slot] = {x: y for x, y in s.items() if x.startswith("wrap") and y != 10497 and k in outside or x.endswith("Filter") and y in (9728, 9984, 9986)}
+        o.looks[name] = said = _look(m, image, raw, wraps)
+        said["came"]["dyed"] = k in dyed
+        if said["came"]["more"]:
+            kept.append(f"{', '.join(said['came']['more'])} of {name}")
+    # ---- what it is collided with, and its named places
+    for i in hull:
+        of = stands(i)
+        for p in j["meshes"][nodes[i]["mesh"]]["primitives"]:
+            x = numbers(p["attributes"]["POSITION"]) @ of[:3, :3].T + of[:3, 3]
+            k = numbers(p["indices"]).astype(np.int64).reshape(-1, 3) if "indices" in p else np.arange(len(x)).reshape(-1, 3)
+            x, to = np.unique(np.c_[x[:, 0], -x[:, 2], x[:, 1]].astype(np.float32), axis=0, return_inverse=True)
+            if len(k):
+                o.hulls.append(Mesh(x, to.reshape(-1)[k[:, ::-1] if np.linalg.det(of[:3, :3]) < 0 else k], mat="Collision", _sure=True))
+    for i in grips:
+        of = stands(i)
+        at_, r = of[[0, 2, 1], 3] * (1, -1, 1), of[:3, :3] / np.maximum(np.linalg.norm(of[:3, :3], axis=0), 1e-30)
+        r = (r[[0, 2, 1]] * [[1], [-1], [1]])[:, [0, 2, 1]] * (1, -1, 1)
+        at_, r = (tuple(round(float(x), d) + 0. for x in y) for y, d in ((at_, 6), (_degrees(r), 4)))
+        o.sockets[called(i)[7:]] = (at_, r) if any(r) else at_
+    for p in sorted({p for p, _ in _spelled(j)}):
+        if not any(t.match(p) for t in _TAKEN):
+            p = p.replace("/[]", "")
+            still[{"cameras": "its cameras", "nodes/camera": "its cameras"}.get("/".join(p.split("/")[:2]) if p.startswith("nodes") else p.split("/")[0], "its lights" if "KHR_lights_punctual" in p else "/".join(p.split("/")[:3]))] = 1
+    if aloud:
+        if lost or still:
+            o.told = _shown({"wrong": [f"{path}: read() leaves out {'; '.join([*still, *lost][:6])}"]})
+        if kept:
+            x = f"{path}: {'; '.join(kept[:4])}{' ..' if len(kept) > 4 else ''}: no word of a look says that, and write() puts it back as it came"
+            _shown({"wrong": [x]})
+            o.told["notes"] = [x]
     return o
+
+
+def _above(up, k):
+    """All that a node hangs on."""
+    o = []
+    while (k := up.get(k)) is not None and len(o) <= len(up):
+        o.append(k)
+    return o
+
+
+def _shape_names(mesh, p=None):
+    """The names of its shapes; by number where the file has none."""
+    many = max(len(x.get("targets", ())) for x in mesh["primitives"])
+    names = list((mesh.get("extras") or {}).get("targetNames", ()))[:many] if isinstance(mesh.get("extras", {}), dict) else []
+    return names + [f"shape_{i}" for i in range(len(names), many)]
+
+
+def _degrees(r):
+    """A turn as 3 by 3, as degrees about x, then y, then z."""
+    y = np.arcsin(np.clip(-r[2, 0], -1, 1))
+    if abs(r[2, 0]) > .9999999:
+        return np.degrees([0, y, np.arctan2(-r[0, 1], r[1, 1])])
+    return np.degrees([np.arctan2(r[2, 1], r[2, 2]), y, np.arctan2(r[1, 0], r[0, 0])])
 
 
 class _Picture(np.ndarray):
@@ -10948,6 +11631,9 @@ class _Picture(np.ndarray):
 
     def __str__(self):
         return self._line() or str(self.view(np.ndarray))
+
+    def __array_wrap__(self, x, context=None, return_scalar=False):
+        return x[()] if np.ndim(x) == 0 else np.asarray(x).view(_Picture)        # the mean of one is a number
 
     def _line(self):
         return self.ndim == 3 and self.size >= 3000 and f"<picture {self.shape[1]} x {self.shape[0]}, an array {self.shape} {self.dtype}, in no file: PIL's Image.fromarray(x).save('x.png')>"
