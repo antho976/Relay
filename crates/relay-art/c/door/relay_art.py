@@ -948,6 +948,7 @@ def _pieces(f, n):
         no = now
 
 
+_folds = []                      # where a sheet was told to come out through itself, and how thick it was
 _plates = []                     # the sheets made thick in this run: middle, size, area, and the sum of their triangles' ways, to know a mirrored one by
 
 
@@ -965,6 +966,10 @@ def _plated(m, t):
     bad = (a["body"].reshape(-1) >= 0) & flat & (far < .85 * t)
     if bad.sum() > 20 and area[on][bad].sum() > .005 * area.sum():
         i = on[bad][len(far[bad]) // 2]
+        near = .05 * float(np.linalg.norm(np.ptp(m.v, axis=0)))
+        if any(was == t and np.linalg.norm(at - mid[i]) < near for was, at in _folds):      # the light sheet of a heavy one that was told
+            return says
+        _folds.append((t, mid[i]))
         says.append(f"plate: it is made thick behind its front, and there this sheet lies over itself only {np.median(far[bad]) * 1e3:.2g} mm off: t={t * 1e3:.3g} mm comes out through the other layer on {100 * area[on][bad].sum() / area.sum():.2g} % of it, "
                     f"as at {mid[i].round(3).tolist()}. Fix: {f't={thin:.2g}, or ' if (thin := np.percentile(far[bad], 10) * .9) > .3 * t else ''}the turned part {max(1.1 * t - np.median(far[bad]), 0) * 1e3:.2g} mm farther off")
     lo, hi, sum_ = m.v.min(0).astype(np.float64), m.v.max(0).astype(np.float64), way.sum(0)
@@ -992,7 +997,27 @@ def _open_to(m, p, off, least=.2):
     return (t["body"].reshape(-1, 24) < 0).mean(1) >= least
 
 
-def _sawn(who, m):
+_saws = {}                       # of each saw cut out of a grid and made fewer: where its teeth are, how deep, who made it: told when it is seen whether anything hides it
+
+
+def _saws_seen(m=None):
+    """Tells of those saws whose teeth one sees on m, and drops those that are on it and hidden; with no m, all that are left. Whether any was told."""
+    told = False
+    for x, (p, deep, by) in list(_saws.items()):
+        if m is not None:
+            size = float(np.linalg.norm(np.ptp(p, axis=0)))
+            t = ask("rays", path=npz(o=np.float32(p)), on=[m.copy(uv=None, n=None, c=None, bones=None, joints=None, weights=None)])["arrays"]["t"].reshape(-1)
+            if np.median(t) > .02 * size:       # it is not on this one, or lies elsewhere now
+                continue
+        del _saws[x]
+        if (m is None or _open_to(m, p, deep).mean() > .5) and x not in _heard:
+            _heard.add(x)
+            print(f"relay_art{', ' if by else ''}{by}: {x}", file=sys.stderr, flush=True)
+            told = True
+    return told
+
+
+def _sawn(who, m, later=None):
     """Of a sheet cut out of a grid by leaving triangles out: its edge goes along the grid's own lines and jumps from one to the next, teeth where an outline was meant. In words, or None."""
     if len(m.right().f) > 600000:
         return None
@@ -1046,8 +1071,11 @@ def _sawn(who, m):
         mine = whole[f[:, 0]] == whole[k]
         if deep * 400 > size and np.linalg.norm(np.ptp(x[f[mine]].reshape(-1, 3), axis=0)) < size * 1.1 and area[mine].sum() < size ** 2 * .65 and _open_to(m, (x[i[no[i] == k]] + x[j[no[i] == k]]) / 2, deep).mean() > .5:
             name = m.mats[m.mat[mine.argmax()]]
-            return (f"{who}: {name}, {size * 1e3:.0f} mm across, is cut out along the lines of its grid: a saw of {teeth[k]} teeth, {deep * 1e3:.2g} mm deep, as round {p}. "
+            says = (f"{who}: {name}, {size * 1e3:.0f} mm across, is cut out along the lines of its grid: a saw of {teeth[k]} teeth, {deep * 1e3:.2g} mm deep, as round {p}. "
                     f"Fix: move the points of its edge onto your outline, or a grid {int(np.ceil(deep * 400 / size))} times as fine")
+            if later is not None:
+                later[says] = (x[i[no[i] == k]] + x[j[no[i] == k]]) / 2, deep
+            return says
     return None
 
 
@@ -1856,8 +1884,8 @@ class Mesh:
             if tris >= len(self.f):
                 return self.copy()
             keep = 1. if keep is None else keep
-        if saw := _sawn("fewer", self):
-            _shown({"wrong": [saw]})
+        if saw := _sawn("fewer", self, _saws):
+            _saws[saw] = (*_saws[saw], _whence()[1])
         if keep is None and (k.keys() - {"mat"} or error is not None or tris is None or not 4 <= tris < len(self.f) or self.uv is not None or self.n is not None):
             o = self.__getattr__("fewer")(**said_, **k)
             return self._eaten(o, o.__dict__.pop("_came", None))
@@ -3253,7 +3281,7 @@ class Mesh:
             if hulls:
                 at = np.cumsum([0] + [len(h.v) for h in hulls])
                 files.append({"v": np.concatenate([h.v for h in hulls]).astype(np.float32), "f": np.concatenate([h.f + b for h, b in zip(hulls, at)]).astype(np.uint32), "each": np.array([[len(h.v), len(h.f)] for h in hulls], np.uint32)})
-        if not stem.startswith(_FOLDER + "/") and (saw := _sawn("write", self)):
+        if not stem.startswith(_FOLDER + "/") and not _saws_seen(self) and (saw := _sawn("write", self)):
             self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [saw]})["wrong"]]}
         if not stem.startswith(_FOLDER + "/"):
             for (n, k), (size, x) in list(_tries.items()):
@@ -3583,6 +3611,7 @@ def _line_said(what, name, line):
 @atexit.register
 def _at_end():
     _raggedly()
+    _saws_seen()
     wrong = [x for (name, line), x in _misses.items() if x is not True and not _line_said("smax", name, line)]
     _misses.clear()
     if wrong:

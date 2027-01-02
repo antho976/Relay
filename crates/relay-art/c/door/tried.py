@@ -1694,6 +1694,9 @@ q_disc = np.concatenate([np.c_[q_cell, q_cell + 61, q_cell + 1], np.c_[q_cell + 
 q_disc = ra.Mesh(np.c_[q_wide, 0 * q_wide[:, :1]], q_disc[np.linalg.norm(q_wide[q_disc].mean(1), axis=1) < .42])
 q_wall = ra.surface(lambda p: np.abs(p).max(1) - .6, (-.7,) * 3, (.7,) * 3, .05)
 told("a saw is told where one sees it", [("a saw of" in (ra._sawn("write", m) or "")) for m in (q_disc, q_disc + q_wall)] == [True, False])
+ra._saws.clear()
+q_says = [q_heard(f)[1] for f in (lambda: q_disc.fewer(tris=900), lambda: (q_disc.fewer(tris=900) + q_wall).write("saw.glb"), lambda: q_disc.fewer(tris=800), lambda: q_disc.fewer(tris=800).write("saw.glb"))]
+told("and of what is made fewer when it is known what stands before it", ["a saw of" in x for x in q_says] == [False, False, False, True] and not ra._saws, q_says)
 told("a guard is told of once, by its line", [ra._line_said("smax", __file__, n) for n in (12, 12, 13)] == [False, True, False])
 # An answer names no file that is gone; a mesh whose stuff is None is as one that says none.
 told("ask() gives arrays and no name of a file that is gone", "out" not in (q_a := ra.ask("rays", path=ra.npz(o=np.float32([[0, 0, 1]])), on=[q_bare])) and abs(float(q_a["arrays"]["t"][0]) - .9) < .01, q_a)
