@@ -2,6 +2,7 @@
 import atexit
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
@@ -121,6 +122,101 @@ for a, b in zip(furred.far([.5, .2]), bare.far([.5, .2])):
     told("bones or none, it is thinned the same", len(a.f) == len(b.f) and off(a.v, b.v) == 0)
     on = np.isin(np.arange(len(a.v)), a.f[a.mat == 0])
     told("its skin hangs as it did", off(a.weights[on].sum(1), np.ones(on.sum())) < 1e-5 and off((a.weights * (a.joints == 1)).sum(1)[on], np.clip(a.v[on, 2] / .1 + .5, 0, 1)) < 1e-4)
+# A body painted in many small charts: their seams do not hold its triangles, so its form stays, it has the number asked for, and the coat on it its share.
+def area(m, name):
+    t = m.v[m.f[m.mat == m.mats.index(name)]] if name in m.mats else np.zeros((1, 3, 3))
+    return float(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2)
+def solid_(m, name):
+    t = m.v[m.f[m.mat == m.mats.index(name)]].astype(float)
+    return abs(np.einsum("ni,ni->n", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
+many_ = ball(90, (.1, .1, .16), mat="Skin")
+t_ = many_.v[many_.f]
+cell_ = np.floor(t_.mean(1) / .012).astype(int)
+many_.uv = (((t_[..., :2] + t_[..., 1:]) * .8 + cell_[:, None, :2] * .037 + cell_[:, None, 2:] * .0113) % 1).astype(np.float32)
+coat_ = many_.strands("fur", length=.01, tris=12000)
+charts_ = many_ + coat_
+x, = charts_.far([.05])
+told("charts do not hold a body's triangles", .8 < len(x.f) / (.05 * len(charts_.f)) < 1.1, f"{len(x.f)} of {.05 * len(charts_.f):.0f}")
+told("nor is its coat starved for it, or its form lost", area(x, "Fur") > .6 * area(charts_, "Fur") and abs(solid_(x, "Skin") / solid_(charts_, "Skin") - 1) < .06, f"fur {area(x, 'Fur') / area(charts_, 'Fur'):.2f}, body {solid_(x, 'Skin') / solid_(charts_, 'Skin'):.3f}")
+# A box with its edges rounded is flat on its sides far off too: no side is shaded by what its corners were.
+fine_ = ra.solid.box((.3, .2, .2), bev=.008, mat="Tin").normals(sharp=50).unwrap(512)
+def flat_off(m):
+    t = m.v[m.f].astype(float)
+    w = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    l = np.linalg.norm(w, axis=1)
+    return float((np.degrees(np.arccos(np.clip(np.einsum("nkj,nj->nk", m.n, w / np.maximum(l, 1e-20)[:, None]), -1, 1))).mean(1) * l).sum() / l.sum())
+x, = fine_.far([24])
+told("a box far off is shaded flat", flat_off(x) < flat_off(fine_) + 8, f"{len(x.f)} triangles, {flat_off(x):.1f} degrees off its faces, near {flat_off(fine_):.1f}")
+# Whiskers, closed and thinner than a pixel, are each there at the first switch, of fewer triangles and as long; further off some are, and wider.
+def whisker(at, way, long_=.07, r=.00012, seg=6, rings=8):
+    s_, a_ = np.linspace(0, 1, rings), np.arange(seg) * 2 * np.pi / seg
+    way = np.float64(way) / np.linalg.norm(way)
+    x_ = np.cross(way, (0, 0, 1)); x_ /= np.linalg.norm(x_); y_ = np.cross(way, x_)
+    mid = np.float64(at) + way * s_[:, None] * long_ + np.float64([0, 0, -.012]) * s_[:, None] ** 2
+    v_ = np.concatenate([(mid[:, None] + (x_ * np.cos(a_)[:, None] + y_ * np.sin(a_)[:, None]) * r * (1 - .8 * s_[:, None, None])).reshape(-1, 3), mid[[0, -1]]])
+    f_ = [q for i in range(rings - 1) for k in range(seg) for a, b, c, d in [(i * seg + k, i * seg + (k + 1) % seg, (i + 1) * seg + (k + 1) % seg, (i + 1) * seg + k)] for q in ((a, b, c), (a, c, d))]
+    f_ += [(rings * seg, (k + 1) % seg, k) for k in range(seg)] + [(rings * seg + 1, (rings - 1) * seg + k, (rings - 1) * seg + (k + 1) % seg) for k in range(seg)]
+    m = ra.Mesh(np.float32(v_), f_, mat="Whisker")
+    m.uv = np.tile(np.float32([.5, .5]), (len(m.f), 3, 1))
+    return m
+whiskers_ = [whisker((.099 * np.cos(a), .099 * np.sin(a), z), (np.cos(a), np.sin(a), .1)) for a in np.linspace(-.9, .9, 8) for z in (-.02, 0, .02)]
+cat_ = many_.copy()
+for w in whiskers_:
+    cat_ = cat_ + w
+def long_ones(m):
+    f = np.unique(m.v.round(7), axis=0, return_inverse=True)[1].reshape(-1)[m.f[m.mat == m.mats.index("Whisker")]] if "Whisker" in m.mats else np.zeros((0, 3), int)
+    v_ = np.unique(m.v.round(7), axis=0)
+    of = np.arange(len(v_))
+    while True:
+        was = of.copy()
+        np.minimum.at(of, f, of[f].min(1, keepdims=True))
+        if (of == was).all():
+            break
+    return [float(np.linalg.norm(np.ptp(v_[f[of[f[:, 0]] == k].reshape(-1)], 0))) for k in np.unique(of[f])], len(f)
+(first_, n1), (last_, n3) = (long_ones(x) for x in cat_.far([.5, .05]))
+told("whiskers are there at the first switch", len(first_) == len(whiskers_) and min(first_) > .062 and n1 < .5 * sum(len(w.f) for w in whiskers_), f"{len(first_)} of {len(whiskers_)}, the shortest {min(first_, default=0):.3f} m, {n1} triangles")
+told("and some of them far off", len(last_) >= 6 and min(last_) > .055, f"{len(last_)}, the shortest {min(last_, default=0):.3f} m")
+# Each is round, and shaded so; none has a side that is lit as if it looked elsewhere.
+def askew(m, name):
+    o_ = m.mat == m.mats.index(name)
+    t = m.v[m.f[o_]].astype(float)
+    w = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    return float(np.einsum("nkj,nj->nk", m.n[o_], w / np.maximum(np.linalg.norm(w, axis=1), 1e-20)[:, None]).min())
+faced = askew(cat_.normals(sharp=5).far([.5])[0], "Whisker")
+told("a whisker of few sides is shaded as a round one", faced > .3, f"{faced:.2f}")
+# Hairs that lie in a bow, a few far from one another: as many as there is skin to show, and where they were.
+def bow(x, wide=.00004):
+    a_ = np.linspace(-1.2, 1.2, 13)
+    mid = np.stack([np.full(13, x), .03 * np.sin(a_), .076 + .03 * np.cos(a_)], 1)
+    m = ra.Mesh(np.float32(np.stack([mid - (wide, 0, 0), mid + (wide, 0, 0)], 1).reshape(-1, 3)), [q for i in range(12) for q in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))], mat="Hair")
+    m.uv = np.tile(np.float32([.5, .5]), (len(m.f), 3, 1))
+    return m
+ball_ = ball(90, (.1, .1, .1), mat="Skin")
+bowed = ball_.copy()
+for x in np.linspace(-.03, .03, 120):
+    bowed = bowed + bow(x)
+high = [float(np.linalg.norm(x.v[x.f[x.mat == x.mats.index("Hair")]], axis=-1).max()) for x in bowed.far([.5, .2, .05])]
+told("a hair in a bow stays where it lay", max(high) < .112, f"{max(high):.4f} m from the middle, near .1101")
+# A wet eye is round where its glint is seen, though it is small; what is dull is not.
+eye_ = {n: ball(40, (.003, .003, .003), (0, -.1, .03), mat=n) for n in ("Wet", "Dull")}
+rough_ = ball(160, (.1, .1, .1), mat="Skin")
+rough_.v = np.float32(rough_.v * (1 + .01 * np.sin(rough_.v * 400).prod(1))[:, None])
+def eyed(n):
+    m = rough_ + eye_[n]
+    m.looks = {"Skin": {"rough": .6}, "Wet": {"rough": .02, "glass": .9}, "Dull": {"rough": .6}}
+    x, = m.far([.1])
+    return int((x.mat == x.mats.index(n)).sum())
+told("a wet eye keeps what its glint needs", eyed("Wet") > 185 and eyed("Dull") < 170, f"{eyed('Wet')} triangles, a dull one {eyed('Dull')}")
+# Horns that stand out of a coat do so far off: the wool under it is not drawn up over them.
+wool_ = ball(60, (.102, .102, .102), mat="Fur")
+wool_.uv = np.float32(np.random.default_rng(3).random((len(wool_.f), 1, 2)) * .9 + [[[0, 0], [.03, 0], [0, .03]]])      # each triangle on its own scrap of the hair's picture
+ways_ = np.array(list(itertools.product((-1, .2, 1), repeat=3)))
+ways_ /= np.linalg.norm(ways_, axis=1)[:, None]
+horned = ball(150, (.1, .1, .1), mat="Skin")
+horned.v = np.float32(horned.v * (1 + .4 * np.exp(-(np.arccos(np.clip(horned.v @ ways_.T / .1, -1, 1)) / .07) ** 2).sum(1))[:, None])
+horned = horned + ball_.strands("fur", length=.001, tris=8000) + wool_
+high = [float(np.linalg.norm(x.v[x.f[x.mat == x.mats.index("Fur")]], axis=-1).max()) for x in [horned] + horned.far([.5, .2, .05])]
+told("a horn stands out of the wool as it did", max(high[1:]) < high[0] + .01, " ".join(f"{x:.4f}" for x in high))
 raw = [open(f, "rb").read() for f in files]
 told("its far files have the shape", all(b'"smile"' in x for x in raw))
 s_ = a.carried(smile)
@@ -248,6 +344,20 @@ try:
     told("jpeg= has the file smaller and the mesh and normals the same", os.path.getsize("jpg.glb") < .8 * os.path.getsize("png.glb") and off(x.v, y.v) == off(x.uv, y.uv) == off(x.looks["Iron"]["normal"], y.looks["Iron"]["normal"]) == 0
          and 0 < np.abs(x.looks["Iron"]["color"].astype(int) - y.looks["Iron"]["color"]).mean() < 5, f"{os.path.getsize('jpg.glb')} of {os.path.getsize('png.glb')}")
     told("and the program finds it as sound", [str(f)[:12] for f in ra.ask("check", path="jpg.glb").get("findings", ())] == [str(f)[:12] for f in ra.ask("check", path="png.glb").get("findings", ())], str(ra.ask("check", path="jpg.glb").get("findings", ())))
+    # What came as JPEG and nobody touched goes out as the bytes it came in as; what was painted on does not.
+    def kept_(path):
+        b = open(path, "rb").read()
+        j = json.loads(b[20:20 + int.from_bytes(b[12:16], "little")])
+        at = [(i["mimeType"], j["bufferViews"][i["bufferView"]]) for i in j["images"]]
+        return [(k, hash(b[len(b) - j["buffers"][0]["byteLength"] + v.get("byteOffset", 0):][:v["byteLength"]])) for k, v in at], ["occlusionTexture" in m for m in j["materials"]]
+    y.write("again.glb")
+    told("a JPEG goes out as it came", kept_("again.glb") == kept_("jpg.glb") and sum(k == "image/jpeg" for k, _ in kept_("again.glb")[0]) == 2, f"{kept_('again.glb')} of {kept_('jpg.glb')}")
+    y.write("worse.glb", jpeg=90)
+    told("and is no JPEG of a JPEG for a little less", kept_("worse.glb") == kept_("jpg.glb"))
+    y.looks["Iron"]["color"] = y.looks["Iron"]["color"].copy()
+    y.looks["Iron"]["color"][5, 5] ^= 3
+    y.write("painted.glb")
+    told("unless it is painted on", off(ra.read("painted.glb").looks["Iron"]["color"], y.looks["Iron"]["color"]) == 0 and sum(k == "image/jpeg" for k, _ in kept_("painted.glb")[0]) == 1)
     jp.looks["Iron"]["color"] = np.dstack([pics_, np.where(pics_[..., :1] > 90, 255, 0).astype(np.uint8)])
     jp.write("cut.glb", jpeg=92)
     told("a cut-out keeps its holes", ra.read("cut.glb").looks["Iron"]["color"].shape[2] == 4)

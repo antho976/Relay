@@ -1340,8 +1340,9 @@ Chains of bones are the cheaper way for farther figures and were left: a MetaHum
 - **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`
   files as the mesh's far versions, face shapes with them; a clip's `loop`; eyes and fur as they are lit; and sockets as the file has them, which the engine
   leaves turned by -90 degrees and mirrored. Sizes, bones, weights, clips, hulls and cut-out leaves come right either way, within 0.3 mm.
-  The far versions change at 1/2, 1/4 and 1/8 of the screen, for a still thing as for a body (the engine puts a still one at 3/4, 0.56 and 0.42). Hair
-  as strips is never Nanite, which makes large leaves of it, so give what wears fur its far versions.
+  The far versions change at 1/2, 1/4 and 1/8 of the screen, for a still thing as for a body (the engine puts a still one at 3/4, 0.56 and 0.42). Drawn at
+  those sizes beside the near one, thirteen models of that kind lost at most 3.5% of their outline at the third (17% before the seams of a body's picture
+  were let go, its corners shaded anew and a coat's share held). Hair as strips is never Nanite, which makes large leaves of it, so give what wears fur its far versions.
   Every strip throws its shadow, and that is dear: two metres from a beast 22.2 ms, and 19.2 where one strip in three throws it (each whole, at every LOD; 8 ms of sun's shadow
   against 5.2), or half a millisecond less where the strips of the far LODs throw none. Blind judges found both worse: a hard body with loose tufts round it on the ground, and less depth between the locks.
 - **What it costs in a game**, by a scene of eight furred beasts, nine dressed people and six props of 100,000 to 200,000 triangles (5.9, RTX 4070, 2560x1440, all at Epic): the sun's

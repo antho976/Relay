@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import atexit, concurrent.futures, contextvars, ctypes, difflib, fnmatch, inspect, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
+import atexit, concurrent.futures, contextvars, ctypes, difflib, fnmatch, hashlib, inspect, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -2608,7 +2608,12 @@ class Mesh:
     def far(self, tris=(.5, .2, .05), sharp=50):
         """Sparser versions for far away, on the same uv: a list, by share or number of triangles. A closed skin stays closed; of fur and leaves whole ones go and the
         rest are wider. Bones, shapes and colours come along, and by carried() of each what else you have by point."""
-        r = _job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp)
+        return self._far(tris, sharp, self.looks)
+
+    def _far(self, tris, sharp, looks):
+        # What mirrors, glass or as smooth as a wet eye, has to stay round.
+        wet = [i for i, n in enumerate(self.mats) if (x := looks.get(n)) and np.ndim(x.get("glass", 0)) + np.ndim(x.get("rough", 1)) == 0 and (x.get("glass") or x.get("rough", 1) <= .1)]
+        r = _job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp, wet=wet)
         o, at, told = self._several(r, self.mats), 0, _shown({k: r[k] for k in ("wrong",) if k in r})
         for m in o:
             # Each point has what the place of this one has that it is on: colours, bones, and by carried() whatever else.
@@ -2936,6 +2941,8 @@ class Mesh:
                     _heard.discard(x)
                     self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f"{n}: {x}"]})["wrong"]]}
         done = [_job("write", [x for x in files if x], **o)["path"]]
+        if _came and not stem.startswith(_FOLDER + "/"):
+            _as_came(_real(done[0]))
         if jpeg is not None:
             _as_jpeg(_real(done[0]), int(jpeg))
         if not stem.startswith(_FOLDER + "/") and (large := _large(done[0], jpeg)):
@@ -2946,7 +2953,7 @@ class Mesh:
                 done.append(f"{stem}_Hides.png")
                 _png(_real(done[-1]), np.repeat(_hides(hides.of, hides.hidden)[..., None], 3, 2))
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
-        for i, m in enumerate(self.far(far) if own else far or []):
+        for i, m in enumerate(self._far(far, 50, mats) if own else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
             for n, x in plain.items():
@@ -9353,8 +9360,63 @@ def _opened(path):
     return j, memoryview(b)[28 + n:], plain - {of(m["normalTexture"]) for m in j.get("materials", ()) if "normalTexture" in m} - {None}
 
 
+_came = {}          # the JPEGs that read() met, by the pixels in them: their bytes, and whether red was taken out of those pixels
+_CAME = 512 << 20   # of bytes, the oldest go
+
+
+def _pixels(x):
+    x = np.ascontiguousarray(x)
+    return x.shape, hashlib.sha256(x).digest()
+
+
+def _keep_came(b, x, rough=False):
+    """What came as JPEG goes out as the same bytes, if nobody painted on it: as PNG it is four times as long, and as JPEG again it is worse. Roughness and metal alone are written with white for shade."""
+    keep = [(x, False)]
+    if rough:
+        white = np.array(x)
+        white[..., 0] = 255
+        keep.append((white, True))
+    for y, red in keep:
+        _came.setdefault(_pixels(y), (b, red))
+    while len(_came) > 1 and sum(len(y) for y in {id(y): y for y, _ in _came.values()}.values()) > _CAME:
+        del _came[next(iter(_came))]
+
+
+def _as_came(path):
+    """Those pictures of the .glb that are to the pixel what read() met as JPEG, as that JPEG."""
+    j, d, _ = _opened(path)
+    new, views, sizes, like = {}, j.get("bufferViews", []), {k[0][:2] for k in _came}, []
+    for k, i in enumerate(j.get("images", ())):
+        if i.get("mimeType") != "image/png" or "bufferView" not in i:
+            continue
+        v = views[i["bufferView"]]
+        b = d[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+        if struct.unpack_from(">II", b, 16)[::-1] in sizes:
+            like.append((k, i, b))
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        like = [(k, i, _came.get(x)) for (k, i, _), x in zip(like, pool.map(lambda x: _pixels(_unpacked(x[2])), like))]
+    for k, i, was in like:
+        if not was:
+            continue
+        new[i["bufferView"]], i["mimeType"] = was[0], "image/jpeg"
+        for m in j.get("materials", ()) if was[1] else ():          # its red is no shade
+            if "occlusionTexture" in m and j["textures"][m["occlusionTexture"]["index"]].get("source") == k:
+                del m["occlusionTexture"]
+    _repacked(path, j, d, new)
+
+
+def _unpacked(b):
+    name = _path(".png")
+    try:
+        with open(_real(name), "wb") as f:
+            f.write(b)
+        return picture(name)
+    finally:
+        _gone([name])
+
+
 def _as_jpeg(path, good):
-    """Those pictures of the .glb as JPEG where they have no holes and that is shorter; all else of it byte for byte, and the file is never half written."""
+    """Those pictures of the .glb as JPEG where they have no holes and that is shorter (by a third, if it is one already: it gets worse each time)."""
     import io
     from PIL import Image
     j, d, plain = _opened(path)
@@ -9362,17 +9424,23 @@ def _as_jpeg(path, good):
     part = lambda v: d[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
     for k in sorted(plain):
         i = j["images"][k]
-        if i.get("mimeType") != "image/png" or "bufferView" not in i:
+        if i.get("mimeType") not in ("image/png", "image/jpeg") or "bufferView" not in i:
             continue
         im, o = Image.open(io.BytesIO(part(views[i["bufferView"]]))), io.BytesIO()
         if im.mode != "RGB":
             continue
         im.save(o, "JPEG", quality=good, subsampling=0)
-        if o.tell() < views[i["bufferView"]]["byteLength"]:
+        if o.tell() < views[i["bufferView"]]["byteLength"] * (1 if i["mimeType"] == "image/png" else 2 / 3):
             new[i["bufferView"]], i["mimeType"] = o.getvalue(), "image/jpeg"
+    _repacked(path, j, d, new)
+
+
+def _repacked(path, j, d, new):
+    """The .glb with other bytes for some of its views; all else of it byte for byte, and the file is never half written."""
     if not new:
         return
-    out, at = [], 0
+    out, at, views = [], 0, j["bufferViews"]
+    part = lambda v: d[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
     for k, v in enumerate(views):
         x = new.get(k, part(v))
         v["byteOffset"], v["byteLength"] = at, len(x)
@@ -10717,15 +10785,12 @@ def read(path):
         rows = np.lib.stride_tricks.as_strided(np.frombuffer(p, t, offset=a.get("byteOffset", 0)), (a["count"], wide), (step or t.itemsize * wide, t.itemsize))
         return rows / np.float32(np.iinfo(t).max) if a.get("normalized") else rows.copy()
 
-    def image(of):
+    def image(of, rough=False):
         p = part(j["images"][j["textures"][of["index"]]["source"]]["bufferView"])[0]
-        name = _path(".png")
-        try:
-            with open(_real(name), "wb") as f:
-                f.write(p)
-            return picture(name)
-        finally:
-            _gone([name])
+        x = _unpacked(p)
+        if p[:2] == b"\xff\xd8":
+            _keep_came(p, x, rough)
+        return x
     nodes, up = j.get("nodes", []), {}
     for i, x in enumerate(nodes):
         up.update((k, i) for k in x.get("children", []))
@@ -10835,7 +10900,7 @@ def read(path):
         if "normalTexture" in m:
             said["normal"] = image(m["normalTexture"])
         if "metallicRoughnessTexture" in q:
-            x = image(q["metallicRoughnessTexture"])
+            x = image(q["metallicRoughnessTexture"], True)
             said.update(rough=x[..., 1], metal=x[..., 2])
             if "occlusionTexture" in m:
                 said["ao"] = x[..., 0]

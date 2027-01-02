@@ -144,6 +144,7 @@ void solid_box_uv(Mem *mem, Mesh *m, size_t grain, double uvscale, D2 off);
 /// About `tris` triangles, or as few as stay within `error` metres (0: no limit). Points kept are points there were.
 Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out);
 Why solid_fewer_far(Mem *mem, const Mesh *m, size_t tris, Mesh *out);       // of a prop, for its smaller versions: to the number, if a sculpted one's seams have to go for it
+Why solid_fewer_over(Mem *mem, const Mesh *m, size_t tris, Mesh *out);      // over the seams of its picture, each triangle that lies across one laid on one side of it: of a picture in small pieces they are all that would be left
 Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
 enum { MOST_POSES = 10 };
 /// `poses`: where its points are in some of its poses, each as long as the mesh has points.
