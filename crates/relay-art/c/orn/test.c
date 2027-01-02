@@ -119,7 +119,13 @@ static uint64_t made(uint32_t n) {
         d.line = 0.002;
         Mesh m; OrnWrong w = {{0}};
         int refuse = i % 3 == 2;
-        if (openwork_made(&mem, &d, &p, 0.003f, i % 3 ? 5001 : 1000000, as_it_is, &refuse, 1, &m, &w)) h = h * 31 ^ sum_of((const float *)m.at.p, m.at.n * 3) ^ m.corners.n; else { if (!w.why[0]) give_up("refused, and no reason"); h = h * 31 + strlen(w.why); }
+        if (openwork_made(&mem, &d, &p, 0.003f, i % 3 ? 5001 : 1000000, as_it_is, &refuse, 1, &m, &w)) {
+            // Its outside out: a game draws no other side.
+            double holds = 0.;
+            for (size_t k = 0; k + 2 < m.corners.n; k += 3) holds += ddot(wide(AT(m.at, m.corners.p[k])), dcross(wide(AT(m.at, m.corners.p[k + 1])), wide(AT(m.at, m.corners.p[k + 2])))) / 6.;
+            if (!(holds > 0.)) give_up("a piece of openwork is inside out");
+            h = h * 31 ^ sum_of((const float *)m.at.p, m.at.n * 3) ^ m.corners.n;
+        } else { if (!w.why[0]) give_up("refused, and no reason"); h = h * 31 + strlen(w.why); }
         mem_close(&mem);
     }
     return h;

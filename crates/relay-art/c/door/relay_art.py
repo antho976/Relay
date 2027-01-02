@@ -527,6 +527,43 @@ def _forgotten(stem):
                 _gone([os.path.join(os.path.abspath(d), x)])
 
 
+def _leans(normal):
+    """A normal picture as a look takes it: none where it leans nowhere, for that does nothing and costs as much as another."""
+    x = normal[..., :3].reshape(-1, 3)
+    return {"normal": normal} if (x.max(0).astype(int) - x.min(0) > 3).any() else {}
+
+
+def _well_within(m, gone, through, far=.02):
+    """Of the triangles that nobody sees, those to leave out: not the nearest 20 mm to what is seen, or one looks in at the rim; no teeth and needles at it. What comes through is out whatever lies by it."""
+    one = np.unique(m.v, axis=0, return_inverse=True)[1].reshape(-1)
+    f = one[m.f]
+    n = int(one.max(initial=-1)) + 1
+    at = np.zeros((n, 3))
+    at[one] = m.v
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    long, off = np.linalg.norm(at[e[:, 0]] - at[e[:, 1]], axis=1), np.full(n, np.inf)
+    off[f[~gone]] = 0
+    for _ in range(200):
+        was = off.copy()
+        np.minimum.at(off, e[:, 0], was[e[:, 1]] + long)
+        np.minimum.at(off, e[:, 1], was[e[:, 0]] + long)
+        if not (off < np.where(was < far, was, np.inf)).any():
+            break
+    deep = np.zeros(n, bool)
+    deep[one[through]] = True
+    unseen, gone = gone, gone & ((off[f] > far).any(1) | deep[f].any(1))
+    _, side = np.unique(np.sort(e, 1), axis=0, return_inverse=True)
+    side = side.reshape(3, -1).T
+    for _ in range(4):          # a notch of one triangle is filled, a tooth of one is taken off
+        kept = np.bincount(side[~gone].reshape(-1), minlength=side.max(initial=-1) + 1)
+        by = (kept[side] - ~gone[:, None] > 0).sum(1)
+        next_ = np.where(gone, (by < 2) | deep[f].any(1), unseen & (by < 2))
+        if (next_ == gone).all():
+            break
+        gone = next_
+    return gone
+
+
 def _job(do, files, **options):
     """One job of the door: `files` are dicts of arrays. What it answers, its arrays among them."""
     names = []
@@ -2450,6 +2487,9 @@ class Mesh:
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
         o = self.comb(kind, mat=mat, tris=tris, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
+        for look in o.looks.values():
+            if np.ndim(look.get("normal")) == 3 and not _leans(look["normal"]):
+                del look["normal"]
         return o if self.bones is None and not self.shapes else o.hung(self, _strips=True)
 
     def undercoat(self, *coats, past=None):
@@ -2522,7 +2562,7 @@ class Mesh:
             x = (whole[:, :3] / np.float32(127.5) - 1) + (down / np.float32(127.5) - 1) * np.float32([1, 1, 0])  # down lies on the skin's own relief
             whole[:, :3] = np.rint((x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-6) * .5 + .5) * 255)
             normal.reshape(-1, deep)[q] = whole
-            look.update(color=color, rough=rough, normal=normal)
+            look.update(color=color, rough=rough, **_leans(normal))
             o.looks[name] = look
         return o
 
@@ -2562,7 +2602,7 @@ class Mesh:
         """What a job made of hair as a mesh with its looks, on the bones of this."""
         g = r["arrays"]
         o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
-        o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True, "strips": g["color"].shape[1]}}
+        o.looks = {mat: {"color": g["color"], **_leans(g["normal"]), "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True, "strips": g["color"].shape[1]}}
         o = o if self.bones is None and not self.shapes else o.hung(self, _strips=True)
         if real:
             o.hairs = [{**{k: x for k, x in g.items() if k.startswith("hair_")}, "said": r["hair"]}]
@@ -2808,7 +2848,7 @@ class Mesh:
             one["poses"] = by.reshape(-1, 3, 4)
         g = _job("worn", [one, all_], bones=len(self.bones), near=near)["arrays"]
         seen, deep, when, of = (g[k].reshape(-1) for k in ("seen", "deep", "when", "by"))
-        gone = (seen[self.f] < .04).all(1)      # one way out of 32 is a gap between two triangles, or a glint down the collar
+        gone = _well_within(self, (seen[self.f] < .04).all(1), (deep > .001) & (seen < .04))      # one way out of 32 is a gap between two triangles, or a glint down the collar
         o = self.copy(f=self.f[~gone], mat=self.mat[~gone], **{k: getattr(self, k)[~gone] for k in ("uv", "n") if getattr(self, k) is not None})
         o.hidden, o.of = gone, self
         names, says = [m.mats[i] for m in worn for i in m.mat], []
@@ -6738,7 +6778,10 @@ class flesh:
         joints, names, of, first = [], [], [], {}
         floor = np.concatenate([x[0] - [0, 0, 1] * x[1].max(1)[:, None] for x in lines.values()])[:, 2].min()
         names.append("root")
-        joints.append((-1, np.array([0., lines[root][0][:, 1].mean(), floor])))
+        # At the origin, if it stands there: a game moves the figure by it, and puts what it bumps with round it.
+        all_ = np.concatenate([x[0] for x in lines.values()])
+        y = 0. if all_[:, 1].min() < 0 < all_[:, 1].max() else lines[root][0][:, 1].mean()
+        joints.append((-1, np.array([0., y, 0. if abs(floor) < .08 * np.ptp(all_, axis=0).max() else floor])))
         of.append([])
         for n, (q, at, turned) in tree.items():
             if n in stiff:

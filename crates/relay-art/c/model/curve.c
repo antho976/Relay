@@ -373,12 +373,12 @@ Why curve_rope(Mem *mem, const Rope *s, Mesh *out) {
         const double bumps = round_ <= 6. ? round_ : 3.;
         for (int i = 0; i < 2; i++) {
             const double off = i ? .0006 : .0003;
-            seg = (uint32_t)within(ceil(PI64 / acos(1. - least(off / rs, .6))), 5., i ? 6. : 10.);
+            seg = (uint32_t)within(ceil(PI64 / acos(1. - least(off / rs, .6))), 7., i ? 7. : 10.);      // with fewer a side turns by 60 degrees and more to the next, and shaded round it smears
             per = bumps * most(ceil(within(PI64 / acos(1. - least(off / s->r, .6)), i ? 9. : 12., i ? 9. : 18.) / bumps - 1e-6), 2.);
             if (whole_ / s->pitch * per * (double)((uint32_t)n * seg * 2) < 9000.) break;
         }
     } else if (!seg) {                               // a long one is seen whole, so its strands are plainer
-        static const struct { double k; uint32_t seg; } HOW[3] = {{1., 8}, {0.75, 6}, {0.58, 5}};
+        static const struct { double k; uint32_t seg; } HOW[3] = {{1., 8}, {0.72, 7}, {0.5, 7}};
         int i = 0;
         while (i < 2 && !(whole_ / s->pitch * (per * HOW[i].k) * (double)((uint32_t)n * HOW[i].seg * 2) < 9000.)) i++;
         per *= HOW[i].k;
@@ -514,7 +514,7 @@ Why curve_chain(Mem *mem, const Chain *of, Mesh *out) {
     double step = s.link[0] - 2. * s.wire * 1.015;
     size_t n = place(most(round(whole_ / step), 1.));
     if (s.closed) n = upper_n(n / 2 * 2, 4);
-    if (!s.seg) s.seg = n <= 30 ? 8 : n <= 90 ? 6 : 5;
+    if (!s.seg) s.seg = n <= 30 ? 8 : 7;
     if ((double)n * s.seg * s.seg * 6. > 6e6) return solid_why(mem, "a chain of %zu links has too many triangles; use larger links", n);
     // The links are made that hair longer or shorter with which the last joint is at the path's end.
     if (s.closed) { D3 first = AT(line, 0); PUSH(mem, line, first); }

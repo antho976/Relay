@@ -168,6 +168,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     if (bad) SAY("neck", true, bad, fix);
     // Sides: a twin for each, mirrored across X.
     Words lone = {0}, skew = {0};
+    size_t pairs = 0;
     // A socket needs no twin: nothing hangs on it, and it holds no skin or, whole, what is held there.
     Flags bare = {0}, lames = harness_lames(m, f), holds = {0};
     SIZED(m, bare, bones);
@@ -186,12 +187,15 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
         if (!t) continue;
         size_t k = rig_joint(f, t);
         if (k == NO_BONE) { if (!bare.p[j]) PUSH(m, lone, f->joints.p[j].name); continue; }
+        pairs++;
         if (k <= j) continue;
         V3 p = AT(g, k).t;
         float off = len(sub(g.p[j].t, v3(-p.c[0], p.c[1], p.c[2])));
         if (off > 0.01f) PUSH(m, skew, rig_words(m, "%s by %.1f cm", f->joints.p[j].name, (double)(off * 100.f)));
     }
-    if (lone.n) SAY("sides", false, rig_words(m, "bones of one side with no twin: %s", some(m, lone)), "check the names' sides, so mirroring and moving clips to another body pair them");
+    // One arm by itself, as of who is seen from his own eyes, has no other side to be like: no pair at all, and most of its bones of that side.
+    const bool one_arm = lone.n && !pairs && lone.n * 2 >= bones - 1;
+    if (lone.n && !one_arm) SAY("sides", false, rig_words(m, "bones of one side with no twin: %s", some(m, lone)), "check the names' sides, so mirroring and moving clips to another body pair them");
     if (skew.n && faces) SAY("sides", false, rig_words(m, "left and right are not mirror images: %s", some(m, skew)), "build one side and mirror it, unless it is meant");
     if (!faces) return out;
     if (f->loose) SAY("weights", true, rig_words(m, "%zu points hang on no bone; they stay behind when the body moves", (size_t)f->loose), "add them again in a recipe with bone=\"auto\", or weights() of a body like it");
@@ -227,6 +231,10 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
         for (size_t c = 0; c < faces * 3 && c / 3 < mat->n; c++) AT(whole, f->mesh.corners.p[c]) = mat->p[c / 3] < one.n && one.p[mat->p[c / 3]].is == 2;
     }
     size_t far = 0, first = NO_BONE;
+    Flags ends = {0};
+    SIZED(m, ends, bones);
+    FILL(ends, 1);
+    for (size_t j = 0; j < bones; j++) if (f->joints.p[j].parent != NO_BONE) AT(ends, f->joints.p[j].parent) = 0;
     for (size_t v = 0; v < f->skin.n; v++) {
         if (whole.p[v]) continue;
         V3 p = AT(f->mesh.at, v);
@@ -235,6 +243,15 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
         // Far alone is no fault (the top of a head): some other bone must be much the nearer.
         if (!(held < FLT_MAX && held > size * 0.18f)) continue;
         bool nearer = false;
+        // (A bone nothing hangs on says nowhere how long it is: to it belongs what lies on beyond it, away from the bone it hangs on.)
+        for (int k = 0; k < HANGS && !nearer; k++) {
+            const size_t j = f->skin.p[v].c[k].bone;
+            if (!(f->skin.p[v].c[k].by > 0.2f) || !AT(ends, j)) continue;
+            const size_t up = f->joints.p[j].parent;
+            const V3 on = up == NO_BONE ? v3(0.f, 0.f, 0.f) : sub(AT(g, j).t, AT(g, up).t), to = sub(p, AT(g, j).t);
+            nearer = up == NO_BONE || dot(on, to) > 0.5f * len(on) * len(to);
+        }
+        if (nearer) continue;
         for (size_t j = 0; j < bones && !nearer; j++) nearer = holds.p[j] && judge_near_bone(f, g, j, p) < held * 0.3f;
         if (!nearer) continue;
         if (!far++) first = v;
@@ -253,6 +270,10 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     judge_stands(m, f, g, tall, &out);
     // What a hand holds has its middle where that is.
     bool held = rig_joint(f, "gun") != NO_BONE || rig_joint(f, "trigger") != NO_BONE;
+    // A coat on the bones of who wears it begins where it begins: the feet are on the floor, and no skin of it goes down to them.
+    float foot = FLT_MAX;
+    for (size_t j = 1; j < bones; j++) foot = leastf(foot, AT(g, j).t.c[2]);
+    held = held || one_arm || (lo.c[2] > 0.f && foot < lo.c[2] - 0.05f * tall && foot > -0.05f * tall);
     if (bones > 1 && !held && fabsf(lo.c[2]) > 0.05f * mostf(tall, 0.2f) && lo.c[2] > -0.5f * tall) {
         const char *thing = sunk(f, lo.c[2]);
         if (thing) SAY("ground", false, rig_words(m, "%s goes %.2f m through the floor", thing, (double)-lo.c[2]), "where it is put is its origin, a weapon's is its grip and not its foot: raise it by that much");

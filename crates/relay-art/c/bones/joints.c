@@ -465,7 +465,9 @@ bool bones_finish(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) 
     if (!listened(m, ask, b, why)) return false;
     // ---- one after another, each after what it hangs on
     V3s stand = {0}; const float size = b->solid.size; Flags done = {0};
-    const BonesRow *body = &b->rows.p[0]; const bool here = fabsf(b->mid) < 0.15f * size && fabsf(body->at.p[0].c[1]) < 0.3f * size && fabsf(b->solid.low) < 0.08f * size;
+    float fore = FLT_MAX, aft = -FLT_MAX;
+    for (size_t i = 0; i < b->solid.at.n; i++) { fore = leastf(fore, b->solid.at.p[i].c[1]); aft = mostf(aft, b->solid.at.p[i].c[1]); }
+    const BonesRow *body = &b->rows.p[0]; const bool here = fabsf(b->mid) < 0.15f * size && fore < 0.f && aft > 0.f && fabsf(b->solid.low) < 0.08f * size;      // it stands over the origin, and a game moves it by that
     if (!put(m, b, &stand, "root", NO_BONE, here ? v3(0.f, 0.f, 0.f) : v3(b->mid, body->at.p[0].c[1], b->solid.low), why)) return false;
     SIZED(m, done, b->rows.n); FILL(done, 0);
     for (size_t left_ = b->rows.n; left_;) {
