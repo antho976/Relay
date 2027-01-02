@@ -81,7 +81,7 @@ static Why strew(Mem *mem, const Scatter *s, const Mesh *of, size_t n_of, const 
     if (s->by) {
         Box3 b = net_box(&net);
         float cell = len(sub(b.hi, b.lo)) / 140.f;
-        net_split(mem, &net, mostf(cell, 1e-4f), by->threads);
+        net_split(mem, &net, net_split_fits(&net, mostf(cell, 1e-4f)), by->threads);
         Around round = net_round(mem, &net);
         V3s normals = net_normals(mem, &net, &round, by->threads);
         if (!by->sculpt || !by->sculpt->numbers) return "nothing here works out a field to strew by";
