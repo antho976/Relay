@@ -42,6 +42,7 @@ typedef struct {
 typedef struct { const char *name; Mesh mesh; } DrapeBody;
 typedef struct {
     RFabric fabric;
+    double crease;          // one over metres: held cloth that is bent further than so round gives, and keeps a sharp edge
     double gap;             // how far off what it lies on it stays
     double thick;           // the sheet is the middle of cloth so thick: its inner side stays that far off, and its layers as far apart as it is thick
     double friction, gravity;

@@ -3,8 +3,9 @@
 #include "drape/post.h"
 #include "drape/taut.h"
 #include <stdlib.h>
+#define CREASE 8.                      // one over metres: bent further than so round, it gives
 DrapeSet drape_usual(void) {
-    return (DrapeSet){.fabric = {.weight = 0.18, .stretch = 3000., .shear = 60., .bend = 7e-6, .air = 1.2}, .gap = 0.0025, .friction = 0.4, .grip = 0.6, .gravity = 1., .down = {{0., 0., -1.}}, .points = 24000, .time = 3.};
+    return (DrapeSet){.fabric = {.weight = 0.18, .stretch = 3000., .shear = 60., .bend = 7e-6, .air = 1.2}, .crease = CREASE, .gap = 0.0025, .friction = 0.4, .grip = 0.6, .gravity = 1., .down = {{0., 0., -1.}}, .points = 24000, .time = 3.};
 }
 
 #define FIXED 0.999                    // held as much as that it is pinned
@@ -17,7 +18,6 @@ static double drawn_back(double h) { return 3e4 * h * h * h * h / (1. - least(h,
 #define UNEVEN 0.001                  // metres
 #define FOLD_STEP 0.003               // how far apart its points are to have a fold's crest
 #define WORN 0.6                      // cloth that was worn bends easier than new
-#define CREASE 8.                      // one over metres: bent further than so round, it gives
 /// The cloth with every place once: `own` the given point each is, `of` which each given one is.
 typedef struct { DrapeCloth c; Ids own, of; } Joined;
 static Reals fewer(Mem *m, Reals l, Ids own) { Reals o = {0}; if (l.n) { SIZED(m, o, own.n); for (size_t i = 0; i < own.n; i++) AT(o, i) = AT(l, AT(own, i)); } return o; }
@@ -628,7 +628,7 @@ static ClothSewn body_of(Mem *m, const DrapeCloth *c, Level *l, const DrapeSet *
     }
     if (weight.n) for (size_t i = 0; i < b.mass.n; i++) AT(b.mass, i) = most(AT(b.mass, i) * AT(weight, i), 1e-9);
     // Cloth that was worn gives where it is bent sharply: so a fold is sharp on its crest and plain beside it.
-    if (c->hold.n) for (size_t i = 0; i < b.bends.n; i++) { Bend *q = &AT(b.bends, i); q->k *= WORN; q->crease = CREASE * 2. * WORN * set->fabric.bend / q->k; }
+    if (c->hold.n) for (size_t i = 0; i < b.bends.n; i++) { Bend *q = &AT(b.bends, i); q->k *= WORN; q->crease = set->crease * 2. * WORN * set->fabric.bend / q->k; }
     if (stiff.n) for (size_t i = 0; i < b.bends.n; i++) { Bend *q = &AT(b.bends, i); q->k *= (AT(stiff, q->v[0]) + AT(stiff, q->v[1])) / 2.; }
     // What no triangle has of these is nobody's: it stays.
     Flags used = {0};

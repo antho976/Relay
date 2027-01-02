@@ -17,6 +17,7 @@
 // run: held 1
 // run: held 2
 // run: held 3
+// run: stuffs
 // run: sleeve 0
 // run: sleeve 1
 // run: sleeve 2
@@ -966,12 +967,51 @@ static int spoilt(Shelf1 *s, uint32_t from, uint32_t n) {
     printf("spoilt: %u, %zu of them done\n", n - from, done);
     return n <= from;
 }
+/// One sleeve in linen and in wool: linen is creased small and sharp, wool lies in fewer, rounder folds. By how often a line along it turns from out to in.
+static int stuffs(void) {
+    static const char *const OF[] = {"linen", "wool"};
+    double bent[2] = {0};
+    int bad = 0;
+    for (int i = 0; i < 2; i++) {
+        Mem own;
+        mem_open(&own);
+        Shelf1 s = {0};
+        mem_open(&s.m);
+        const Rag arm = limb(&own, 1.2, 0., 0., 0.5);
+        Rag r = limb(&own, 1.2, 0.012, 0.01, 0.5);
+        for (uint32_t j = 0; j < ROUND_LIMB; j++) { PUSH(&own, r.pin, j); PUSH(&own, r.pin, (RINGS_LIMB - 1) * ROUND_LIMB + j); }
+        r.pair[0] = 0.3f; r.pair[1] = 0.05f;
+        keep(&s, "arm.npz", &arm);
+        keep(&s, "x.npz", &r);
+        const Json ask = read_ask(&own, drape_why(&own, "{\"path\": \"x.npz\", \"on\": \"arm.npz\", \"fabric\": \"%s\"}", OF[i]));
+        DrapeAnswer a = {0};
+        DrapeFile f;
+        const char *why = drape_asked(&own, &ask, &(DrapeAsker){reads, NULL, &s, 3u}, &a);
+        if (why || (why = drape_read(&own, a.file.p, a.file.n, false, 1., &f))) { printf("stuff %s: %s\n", OF[i], why); bad++; }
+        else {
+            for (uint32_t j = 0; j < ROUND_LIMB; j++) for (uint32_t k = 1, was = 0; k + 1 < RINGS_LIMB; k++) {
+                const size_t v = k * ROUND_LIMB + j, l = k * ROUND_LIMB + (j + ROUND_LIMB - 1) % ROUND_LIMB, o = k * ROUND_LIMB + (j + 1) % ROUND_LIMB;
+                const D3 up = AT(f.at, v + ROUND_LIMB), down = AT(f.at, v - ROUND_LIMB), n = dcross(dsub(up, down), dsub(AT(f.at, o), AT(f.at, l)));
+                const double off = ddot(dsub(dmul(dadd(up, down), 0.5), AT(f.at, v)), n) / most(dlen(n), 1e-12);
+                const uint32_t is = off > 1.5e-4 ? 1 : off < -1.5e-4 ? 2 : 0;
+                bent[i] += is && was && is != was;
+                if (is) was = is;
+            }
+            bent[i] /= (double)ROUND_LIMB;
+        }
+        mem_close(&s.m);
+        mem_close(&own);
+    }
+    printf("stuffs: linen turns %.1f times, wool %.1f\n", bent[0], bent[1]);
+    if (!(bent[0] > bent[1] * 1.15)) { printf("stuffs: one cloth\n"); bad++; }
+    return bad;
+}
 int main(int n, char **of) {
     const char *what = n > 1 ? of[1] : "falls";
     const int only = n > 2 ? atoi(of[2]) : 0;
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "sleeve") ? sleeves((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "corners") ? corners(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "sleeve") ? sleeves((size_t)only) : !strcmp(what, "stuffs") ? stuffs() : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "corners") ? corners(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
     mem_close(&s.m);
     return bad;
 }

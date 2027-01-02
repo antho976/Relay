@@ -104,6 +104,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
         }
         set.fabric = is->is;
         set.fabric.bend = is->bends;
+        if (is->crease > 0.) set.crease = is->crease;
     }
     if ((why = by->read(by->of, m, path, &file))) return why;
     if ((why = drape_read(m, file.p, file.n, u.y_up, u.scale, &f))) return drape_why(m, "%s: %s", path, why);

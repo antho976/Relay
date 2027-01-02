@@ -79,7 +79,9 @@ RTextOpt mats_dyed(Mem *m, Text s);
 RTextMats mats_stock(Mem *m);
 /// A cloth as it falls (src/cloth/mod.rs, `FABRICS`) and how thick it is, metres. `bends`: how stiff a piece of it by itself is, newton metres, by how far such stuff hangs out over an
 /// edge: what settle takes. That of `is`, mostly two to six times as much, is what ready garments were cut and tried with.
-typedef struct { const char *name; RFabric is; double thick, bends; } MatsFabric;
+/// `crease`: bent further than so round, one over metres, it gives and a fold keeps a sharp edge; 0 is the usual. Chosen by what folds look like, not measured: flax hardly springs back, wool
+/// does, and hide is too thick to be bent sharply.
+typedef struct { const char *name; RFabric is; double thick, bends, crease; } MatsFabric;
 enum { MATS_FABRICS = 23 };
 extern const MatsFabric mats_fabrics[MATS_FABRICS];
 /// How it falls, when the word is one for a cloth; NULL for none.

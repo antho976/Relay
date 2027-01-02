@@ -524,6 +524,9 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   for its weight: the same cuts in two makers' own solvers, with real bends, had half as many folds again. settle takes `bends` (mats/fabric.c, from remembered bending lengths, not a table that was read: a better
   one goes there); ready garments keep what they were tried with. Once it is soft, 4000 points in the first fall and a quarter of the rub (`FIRST`, `LOOSE`) deepen folds; alone neither does anything.
   A maker's stiff=.06, set against the old wool, is now thinner than silk and pinches at the shoulder. Cloth that is held (`hold`) falls as before: it stays where it was made.
+- Folds of held cloth (2 Jan, art-c-sleeves): `crease` of a stuff (mats/fabric.c) is what tells linen from wool, not `bends`: with the same limit for every stuff both folded alike.
+  The limits were chosen by eye. Measured tables (KES B and 2HB by fibre) were looked for and not found open to read; `bends` stays as it was for want of one. Crests are evened on the
+  maker's own points (drape/even.c), since a fold sharper than they can hold runs in teeth.
 - Cords drawn tight (1 Jan, art-c-taut; cord/, `ra.cords`). Lines of short pieces, each step solved at once over a whole line (a band, and conjugate gradients for what ties turns to each other), no small steps in time:
   a wound line of a metre is at rest in some hundred. Three things made it come to rest. Whether two touch is decided by where the whole step would take them, not by where they are; the same for what sticks and
   what slides; and no place goes farther than half way to the next turn, so what lies over stays over. A strap has a side to each place as well, hardly bends in its plane and is not sheared: without that it folded up.
