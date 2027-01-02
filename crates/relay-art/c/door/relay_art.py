@@ -9515,7 +9515,7 @@ def _partly(R, much):
 def _closed(m, J, named, at, flesh_, o):
     """The maker's mesh m, open as the chains `at` are, bent as grasp bent them. Each point turns about every joint before it, by the share of the joint's turn that is done where it lies along
     the limb: a bend round the bone's middle, in which what is pressed together inside is what is drawn out outside."""
-    v, near, went = _f64(m.v), [], []
+    v, near, went, root_ = _f64(m.v), [], [], []
     for k, p in at.items():
         (r, hinge), q, (kind, side) = flesh_[k], o.joints[k], named.get(k, (None, ""))
         root = J["wrist", side][0] if kind in _FINGERS[:4] and ("wrist", side) in J else None
@@ -9552,9 +9552,11 @@ def _closed(m, J, named, at, flesh_, o):
                 x = x + out * (rise * much)[:, None]
             x = p[i] + np.einsum("nij,nj->ni", _partly(R, s * s * (3 - 2 * s)), x - p[i])
         near.append(off / r.mean())
+        root_.append(np.clip(1.25 - (v - p[0]) @ d[0] / (2 * r[0]), .1, 1))
         went.append(x)
     near = np.stack(near)
-    w = np.exp(-(near - near.min(0)) / .12)
+    # Two of them share a point at the web; further on each goes its own way, however near they lie.
+    w = np.exp(-(near - near.min(0)) / (.12 * np.take_along_axis(np.stack(root_), near.argmin(0)[None], 0)[0]))
     return m.copy(v=(np.einsum("cn,cni->ni", w, np.stack(went)) / w.sum(0)[:, None]).astype(np.float32), n=None, t=None)
 
 
