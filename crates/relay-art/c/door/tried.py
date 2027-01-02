@@ -1649,6 +1649,51 @@ q_bare = ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12, -.12, -.12)
 q_worn = q_bare.unwrap(256)
 q_says = [q_heard(f)[1] for f in (lambda: q_worn.write("form.glb", mats={"Body": {"color": np.full((256, 256, 3), 90, np.uint8) + (np.arange(256) % 9)[:, None].astype(np.uint8)}}), lambda: ball(4).write("form.glb"), lambda: q_bare.write("form.glb"), lambda: q_bare.write("form.glb"), lambda: q_bare.look("front"))]
 told("the two sheets are named once, at the first file that has no paint yet", ["sheets=[4, .5]" in x for x in q_says] == [False, False, True, False, False], q_says)
+# An eye that has not made it: named once at the check of a painted thing, not before there is paint, nor after somebody had it done; its folder has the pictures and the question.
+if os.path.exists(".relay-art/look/stranger.json"): os.remove(".relay-art/look/stranger.json")
+q_paint = lambda m, k=0: m.copy(looks={"Body": {"color": np.full((256, 256, 3), 90 + k, np.uint8) + (np.arange(256) % 9)[:, None].astype(np.uint8)}})     # noqa: E731
+q_says = [q_heard(f)[1] for f in (lambda: q_worn.check(), lambda: q_paint(q_worn).check(), lambda: q_paint(q_worn).check(), lambda: q_paint(q_worn, 5).check())]
+told("one who has not made it is named once, when there is paint", ["m.look(words=" in x for x in q_says] == [False, True, False, False], q_says)
+q_in, q_said = q_heard(lambda: q_paint(q_worn).look(words="a ball for a dog, thrown and carried in its mouth"))
+told("its folder has four pictures and the question", q_in is not None and sorted(os.listdir(q_in)) == ["ask.txt", "near-1.png", "near-2.png", "sides.png", "turned.png"] and "a ball for a dog" in open(q_in + "/ask.txt").read() and q_in in q_said and ra.picture(q_in + "/sides.png").shape[1] > 1000, (q_in, q_said))
+q_tall = q_bare.copy(v=q_bare.v * np.float32([1, 1, 3])).unwrap(256)
+told("and who had it done is not told again, but of another thing", "m.look(words=" not in q_heard(lambda: q_paint(q_worn, 7).check())[1] and "m.look(words=" in q_heard(lambda: q_paint(q_tall).check())[1])
+told("words that say nothing are refused", "words is what it is" in q_heard(lambda: q_worn.look(words="ball"))[1])
+# A sheet made thick behind its front: folded over itself nearer than that it comes out through its other layer; and the mirror of one before, whose front has gone inward with it.
+q_grid = np.stack(np.meshgrid(np.linspace(0, .2, 41), np.linspace(0, .1, 21), indexing="ij"), -1).reshape(-1, 2)
+q_cell = (np.arange(40)[:, None] * 21 + np.arange(20)).reshape(-1)
+q_flat = np.concatenate([np.c_[q_cell, q_cell + 21, q_cell + 1], np.c_[q_cell + 1, q_cell + 21, q_cell + 22]])
+def q_fold(gap):
+    s, r = q_grid[:, 0], gap / 2
+    a = np.clip((s - .1) / r, 0, np.pi)
+    x = np.minimum(s, .1) + r * np.sin(a) - np.maximum(s - .1 - np.pi * r, 0)
+    return ra.Mesh(np.stack([x, q_grid[:, 1], -r * (1 - np.cos(a))], 1), q_flat)
+told("a folded sheet too thick for its fold is told, and only that", [("comes out through" in q_heard(lambda: q_fold(g).plate(t))[1]) for g, t in ((.002, .004), (.01, .004), (.02, .004))] == [True, False, False], q_heard(lambda: q_fold(.002).plate(.004))[1])
+ra._plates.clear()
+q_side = ra.Mesh(np.stack([.2 + .02 * np.sin(20 * q_grid[:, 0]), q_grid[:, 0], q_grid[:, 1]], 1), q_flat)
+q_says = [q_heard(f)[1] for f in (lambda: q_side.plate(.003), lambda: q_side.copy(v=q_side.v * np.float32([-1, 1, 1]), f=q_side.f[:, ::-1]).plate(.003), lambda: q_side.copy(v=q_side.v + np.float32([0, .5, 0])).plate(.003), lambda: q_side.copy(v=q_side.v * np.float32([-1, 1, 1])).plate(.003))]
+told("a mirrored sheet with its front inward is told, and not one that was turned too", ["its front looks the other way" in x for x in q_says] == [False, False, False, True], q_says)
+# Where a post goes into a board the board ends at no edge; the board's own edge stays one.
+q_box = ra.box((.2, .2, .02)) + ra.box((.05, .05, .2)).move((0, 0, .1)) if hasattr(ra, "box") else None
+if q_box is None:
+    def q_block(size, at=(0, 0, 0)):
+        c = np.array(list(itertools.product((-.5, .5), repeat=3))) * size + at
+        return ra.Mesh(c, [[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+    q_box = q_block((.2, .2, .02)) + q_block((.05, .05, .2), (0, 0, .1))
+q_box = q_box.unwrap(1024)
+q_got = q_box.bake(size=1024, want="p n edge=.006 mask")
+q_top = (q_got["mask"] > 0) & (np.abs(q_got["p"][..., 2] - .01) < 1e-4) & (q_got["n"][..., 2] > .9)
+q_far = np.abs(q_got["p"][..., :2]).max(-1)
+told("where a post enters a board no edge is drawn, and the board's own is", q_got["edge"][q_top & (q_far > .026) & (q_far < .029)].mean() < 12 and q_got["edge"][q_top & (q_far > .0985)].mean() > 90, (q_got["edge"][q_top & (q_far > .026) & (q_far < .029)].mean(), q_got["edge"][q_top & (q_far > .0985)].mean()))
+told("an empty edge names its part and where", "is empty in Body, " in (q_said := q_heard(lambda: q_bare.copy(v=q_bare.v + np.float32([1, 0, 0])).unwrap(512).bake(size=512, want="edge=.005"))[1]) and "[1.0, " in q_said, q_said)
+# The saw of a grid that nobody sees: within a closed box; the same one in the open is told.
+q_wide = np.stack(np.meshgrid(np.arange(61), np.arange(61), indexing="ij"), -1).reshape(-1, 2) / 60. - .5
+q_cell = (np.arange(60)[:, None] * 61 + np.arange(60)).reshape(-1)
+q_disc = np.concatenate([np.c_[q_cell, q_cell + 61, q_cell + 1], np.c_[q_cell + 1, q_cell + 61, q_cell + 62]])
+q_disc = ra.Mesh(np.c_[q_wide, 0 * q_wide[:, :1]], q_disc[np.linalg.norm(q_wide[q_disc].mean(1), axis=1) < .42])
+q_wall = ra.surface(lambda p: np.abs(p).max(1) - .6, (-.7,) * 3, (.7,) * 3, .05)
+told("a saw is told where one sees it", [("a saw of" in (ra._sawn("write", m) or "")) for m in (q_disc, q_disc + q_wall)] == [True, False])
+told("a guard is told of once, by its line", [ra._line_said("smax", __file__, n) for n in (12, 12, 13)] == [False, True, False])
 # An answer names no file that is gone; a mesh whose stuff is None is as one that says none.
 told("ask() gives arrays and no name of a file that is gone", "out" not in (q_a := ra.ask("rays", path=ra.npz(o=np.float32([[0, 0, 1]])), on=[q_bare])) and abs(float(q_a["arrays"]["t"][0]) - .9) < .01, q_a)
 q_one, q_said = q_heard(lambda: ra.Mesh(q_bare.v, q_bare.f, mat=None))

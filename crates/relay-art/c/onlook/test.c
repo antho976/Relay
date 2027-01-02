@@ -1,5 +1,5 @@
 // A maker's own look at a file, by itself, for the tools that find memory errors and threads that clash (check.sh).
-//   test asks <part>   (0: a first look and the next, 1: how deep and how large, 2: what hides and ages, 3 and 4: what glows, 5: the two sheets; each a run of its own) each thing that can be asked, of balls made here: what is said, how large its sheet is, what is clicked, what stays
+//   test asks <part>   (0: a first look and the next, 1: how deep and how large, 2: what hides and ages, 3 and 4: what glows, 5: the two sheets, 6: what a stranger gets; each a run of its own) each thing that can be asked, of balls made here: what is said, how large its sheet is, what is clicked, what stays
 //   test wrong         each thing that cannot: what is said, and that the right way to ask is in it
 //   test photo         a photograph's camera is found again from places on it, by metres and by clicks
 //   test greys         a grey ball in each light comes out as onlook_greys says
@@ -10,6 +10,7 @@
 // run: asks 3
 // run: asks 4
 // run: asks 5
+// run: asks 6
 // run: wrong
 // run: photo
 // run: greys
@@ -219,9 +220,24 @@ static void two_sheets(OnlookKept *k) {
     for (size_t i = 0; i < sizeof BAD / sizeof *BAD; i++) has(ASK(ask_say(&m, "{\"path\":\"w.glb\",\"sheets\":%s}", SPOT(BAD, i))), "sheets is true,", SPOT(BAD, i));
     mem_close(&m);
 }
+/// What somebody gets who has not made it; and who is told of them, once, where a check found no error.
+static void strangers(OnlookKept *k) {
+    static const char *const BAD[] = {"true", "\"\"", "\"ball\"", "7"};
+    Mem m;
+    mem_open(&m);
+    balls(&m, "w.glb", THREE, 3, .2f);
+    hasnt(ASK("{\"path\":\"w.glb\",\"sheets\":\"new\",\"clean\":true}"), "stranger", "it has no paint");
+    for (size_t i = 0; i < sizeof BAD / sizeof *BAD; i++) has(ASK(ask_say(&m, "{\"path\":\"w.glb\",\"words\":%s}", SPOT(BAD, i))), "words is what it is", SPOT(BAD, i));
+    const char *q = ASK("{\"path\":\"w.glb\",\"words\":\"three balls, to be thrown by a child\"}");
+    has(q, "w_glb-stranger", "its folder"); has(q, "fresh agent", "who gets it");
+    static const char *const OF[] = {"sides", "turned", "near-1", "near-2"};
+    size_t is[2];
+    for (size_t i = 0; i < 4; i++) { drawn_(ask_say(&m, "w_glb-stranger/%s.png", SPOT(OF, i)), is); if (is[0] > 1600 || is[1] > 1600 || is[0] < 300) FAIL("%s is %zu x %zu", SPOT(OF, i), is[0], is[1]); }
+    mem_close(&m);
+}
 static int asks(int part) {
-    static void (*const PARTS[])(OnlookKept *) = {first_looks, how_large, hides, glows_0, glows_2, two_sheets};
-    if (part < 0 || part > 5) return 2;
+    static void (*const PARTS[])(OnlookKept *) = {first_looks, how_large, hides, glows_0, glows_2, two_sheets, strangers};
+    if (part < 0 || part > 6) return 2;
     Mem m;
     begin();
     mem_open(&m);

@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import atexit, base64, concurrent.futures, contextvars, ctypes, difflib, fnmatch, hashlib, inspect, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, types, urllib.parse, warnings, weakref, zlib
+import atexit, base64, concurrent.futures, contextvars, ctypes, difflib, fnmatch, hashlib, inspect, json, linecache, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, types, urllib.parse, warnings, weakref, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -948,6 +948,50 @@ def _pieces(f, n):
         no = now
 
 
+_plates = []                     # the sheets made thick in this run: middle, size, area, and the sum of their triangles' ways, to know a mirrored one by
+
+
+def _plated(m, t):
+    """What is wrong with a sheet made thick behind its front: where it lies over itself and its other layer is nearer than that; and where it is the mirror of one before with its front inward."""
+    c, says = _f64(m.v)[m.f], []
+    way = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]) / 2
+    area = np.linalg.norm(way, axis=1)
+    if not area.sum() > 0:
+        return says
+    on, mid = np.flatnonzero(area > 1e-9 * area.sum()), c.mean(1)
+    n = way[on] / area[on, None]
+    a = ask("rays", path=npz(o=np.float32(mid[on] - n * 1e-3 * t), d=np.float32(-n)), on=[Mesh(m.v, m.f, _sure=True)], far=float(t))["arrays"]
+    far, flat = a["t"].reshape(-1) + 1e-3 * t, np.abs(np.einsum("ij,ij->i", a["n"], n)) > .5       # not round a bend, where it is the next bit of the same layer
+    bad = (a["body"].reshape(-1) >= 0) & flat & (far < .85 * t)
+    if bad.sum() > 20 and area[on][bad].sum() > .005 * area.sum():
+        i = on[bad][len(far[bad]) // 2]
+        says.append(f"plate: it is made thick behind its front, and there this sheet lies over itself only {np.median(far[bad]) * 1e3:.2g} mm off: t={t * 1e3:.3g} mm comes out through the other layer on {100 * area[on][bad].sum() / area.sum():.2g} % of it, "
+                    f"as at {mid[i].round(3).tolist()}. Fix: {f't={thin:.2g}, or ' if (thin := np.percentile(far[bad], 10) * .9) > .3 * t else ''}the turned part {max(1.1 * t - np.median(far[bad]), 0) * 1e3:.2g} mm farther off")
+    lo, hi, sum_ = m.v.min(0).astype(np.float64), m.v.max(0).astype(np.float64), way.sum(0)
+    size = float(np.linalg.norm(hi - lo))
+    for l, h, big, was in _plates:
+        for k in (0, 1):
+            turn = np.ones(3)
+            turn[k] = -1
+            # The mirror of that one and not at the same place, as much of it, and nowhere near looking as a mirror has it.
+            if abs(lo[k] + hi[k]) > .05 * size and np.abs(np.sort([l * turn, h * turn], 0) - [lo, hi]).max() < .01 * size and abs(big / area.sum() - 1) < .02 and np.linalg.norm(was) > .3 * big and np.linalg.norm(sum_ + was * turn) < .1 * np.linalg.norm(was):
+                says.append(f"plate: this sheet at {((lo + hi) / 2).round(3).tolist()} is the mirror in {'xy'[k]} of the one at {((l + h) / 2).round(3).tolist()}, and its front looks the other way: outward there, inward here. Fix: m.f = m.f[:, ::-1] before plate(), and m.uv too if it has any")
+                break
+    _plates.append((lo, hi, float(area.sum()), sum_))
+    del _plates[:-64]
+    return says
+
+
+def _open_to(m, p, off, least=.2):
+    """Of places on m whether somebody outside sees them: of 24 ways away from it a part is free. An edge behind another thing, or in a wall, is nobody's to look at."""
+    k = np.arange(24) + .5
+    h, a = 1 - k / 12, k * 2.399963
+    way = np.stack([np.sqrt(1 - h * h) * np.cos(a), np.sqrt(1 - h * h) * np.sin(a), h], 1)
+    d = np.tile(way, (len(p), 1))
+    t = ask("rays", path=npz(o=np.float32(np.repeat(p, 24, 0) + .2 * off * d), d=np.float32(d)), on=[m.copy(uv=None, n=None, c=None, bones=None, joints=None, weights=None)])["arrays"]
+    return (t["body"].reshape(-1, 24) < 0).mean(1) >= least
+
+
 def _sawn(who, m):
     """Of a sheet cut out of a grid by leaving triangles out: its edge goes along the grid's own lines and jumps from one to the next, teeth where an outline was meant. In words, or None."""
     if len(m.right().f) > 600000:
@@ -1000,7 +1044,7 @@ def _sawn(who, m):
         size, p = np.linalg.norm(np.ptp(x[once & (no == k)], axis=0)), x[i[mine][mine.sum() // 2]].round(4).tolist()
         # The outline of something flat. A body's open end is within another thing, and how it is cut there nobody sees.
         mine = whole[f[:, 0]] == whole[k]
-        if deep * 400 > size and np.linalg.norm(np.ptp(x[f[mine]].reshape(-1, 3), axis=0)) < size * 1.1 and area[mine].sum() < size ** 2 * .65:
+        if deep * 400 > size and np.linalg.norm(np.ptp(x[f[mine]].reshape(-1, 3), axis=0)) < size * 1.1 and area[mine].sum() < size ** 2 * .65 and _open_to(m, (x[i[no[i] == k]] + x[j[no[i] == k]]) / 2, deep).mean() > .5:
             name = m.mats[m.mat[mine.argmax()]]
             return (f"{who}: {name}, {size * 1e3:.0f} mm across, is cut out along the lines of its grid: a saw of {teeth[k]} teeth, {deep * 1e3:.2g} mm deep, as round {p}. "
                     f"Fix: move the points of its edge onto your outline, or a grid {int(np.ceil(deep * 400 / size))} times as fine")
@@ -2191,6 +2235,8 @@ class Mesh:
                 uv += [np.stack([b + x, a + x, a + y], 1), np.stack([b + x, a + y, b + y], 1)]
             o.uv = np.concatenate(uv).astype(np.float32)
         o.side = np.concatenate([np.ones(many), -np.ones(many), np.zeros(len(ring) * len(k))])
+        if says := _plated(m, t):
+            _shown({"wrong": says})
         if "lines" in self.__dict__:
             o.lines = {n: x.copy() for n, x in self.lines.items()}
         if "at" in self.__dict__:
@@ -2523,6 +2569,9 @@ class Mesh:
         if high is not None and not by and not {"normal", "color", "height", "p", "n"} & set(want):
             _heard.update(x for x in r["wrong"] if ("shade", x[:9]) in _heard)
             _heard.update([("shade", x[:9]) for x in r["wrong"]])
+        if any(x.startswith("bake_empty") for x in r["wrong"]):          # which of many parts it was
+            at, size_ = of.v[np.unique(of.f)], lambda x: " x ".join(f"{1e3 * y:.3g}" for y in np.ptp(x, axis=0))
+            r["wrong"] = [x.replace(" is empty:", f" is empty in {', '.join(of.mats[i] for i in np.unique(of.mat)[:3])}, {size_(at)} mm at {at.mean(0).round(3).tolist()}:", 1) if x.startswith("bake_empty") else x for x in r["wrong"]]
         # An edge finer than the pixels of a small bake is said once, and where a picture of 2048 would draw it only when it is written as small as that.
         for x in [x for x in r["wrong"] if x.startswith("bake_thin")]:
             name = self.mats[int(self.mat[0])]
@@ -3510,10 +3559,31 @@ def _raggedly():
                 print(f"relay_art{', ' if x[1] else ''}{x[1]}: {_short(x[0])}", file=sys.stderr, flush=True)
 
 
+def _line_said(what, name, line):
+    """Whether this was said of this line of this file in an earlier run already, whatever number it has now: a guard somebody put there knowingly."""
+    at, now = _real(".relay-art/lines-said.json"), time.time()
+    key = f"{what} {os.path.basename(name)} {hashlib.sha1((linecache.getline(name, line).strip() or str(line)).encode()).hexdigest()[:12]}"
+    try:
+        with open(at) as f:
+            had = {k: x for k, x in json.load(f).items() if now - x < 86400}
+    except (OSError, ValueError, AttributeError, TypeError):
+        had = {}
+    if key in had:
+        return True
+    try:
+        os.makedirs(os.path.dirname(at), exist_ok=True)
+        with open(at + ".new", "w") as f:
+            json.dump({**had, key: now}, f)
+        os.replace(at + ".new", at)
+    except OSError:
+        pass
+    return False
+
+
 @atexit.register
 def _at_end():
     _raggedly()
-    wrong = [x for x in _misses.values() if x is not True]
+    wrong = [x for (name, line), x in _misses.items() if x is not True and not _line_said("smax", name, line)]
     _misses.clear()
     if wrong:
         _shown({"wrong": wrong})

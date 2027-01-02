@@ -1265,8 +1265,20 @@ static void rays_look(const Rays *r, const Spot *s, const V3 lies[2], float a, M
             if (!(h.t < FLT_MAX)) continue;
             // The far side of a thin sheet is no edge; what turns away from here is.
             float turned_ = withinf((dot(AT(tree->way, h.tri), s->n) + 0.985f) / 0.12f, 0.f, 1.f);
+            // Met from its front it is another piece that goes in here, a post in a board, and its wall is no edge of this one: on through it, to where the ray comes out of something.
+            float out_ = h.t;
+            if (i < 14 && r->edges && turned_ > 0.f && dot(AT(tree->way, h.tri), SPOT(ways, i)) < 0.f) {
+                Hit q = h;
+                for (int n = 0; n < 6 && q.t < FLT_MAX && dot(AT(tree->way, q.tri), SPOT(ways, i)) < 0.f; n++) {
+                    const float on = out_ + r->lift;
+                    if (on >= r->far_in) { q.t = FLT_MAX; break; }
+                    wide_bunch(&tree->wide, add(from, mul(SPOT(ways, i), on)), &SPOT(ways, i), 1, r->far_in - on, BUNCH_WHICH, &q);
+                    if (q.t < FLT_MAX) out_ = on + q.t;
+                }
+                turned_ = q.t < FLT_MAX && dot(AT(tree->way, q.tri), SPOT(ways, i)) >= 0.f ? withinf((dot(AT(tree->way, q.tri), s->n) + 0.985f) / 0.12f, 0.f, 1.f) : 0.f;
+            }
             for (size_t k = 0; k < many; k++) {
-                if (w[k].is == F_EDGE && i < 14) got[k] += mostf(1.f - h.t / (float)w[k].a, 0.f) * turned_ / 14.f;
+                if (w[k].is == F_EDGE && i < 14) got[k] += mostf(1.f - out_ / (float)w[k].a, 0.f) * turned_ / 14.f;
                 else if (w[k].is == F_THIN && i >= 8) got[k] += mostf(1.f - h.t / (float)w[k].a, 0.f) / 10.f;
             }
         }
