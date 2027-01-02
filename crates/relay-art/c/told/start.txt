@@ -1,11 +1,11 @@
 relay-art: heavy means, quick looks and checks for a model you write in your own code: Python with numpy, C, anything that writes a .glb.
-Look and check after every change (metres, Z up, front -Y, a .glb's too; an .npz of v, f, c goes as well):
+Look and check after every change (metres, Z up, front -Y; an .npz of v, f, c goes as well):
   art_view("x.glb", from=["front", "back"], near=[0, -.1, 1.6], clip="Walk", time=.4)  2 to 7 s: lit and painted, hair cards, glass, skin in a pose
-  art_look("x.glb", near="Strap")  whole and near, lit over clay; words only for faults
+  art_look("x.glb", near="Strap")  whole and near, lit over clay
   art_check("x.glb", high="heavy.npz")  every fault with its place: holes, turned faces, parts through each other, UVs, pictures, the bake, each clip
   art_look("x.glb", sheets=[4, .5])  all of it from 4 m, bare and black, over how it was; eight places at .5 m: two sheets
   art_film("x.glb", clip="Walk")  a move, in clay   art_match("x.glb", reference="photo.jpg")  how far off, in mm and where: photo, review
-  art_render  path traced, 10 to 250 s: a last look
+  art_render  path traced, last
 Means for a mesh of your own. relay-art door relay_art.py writes a Python module, arrays in and out: python has its calls (ra, m = ra.Mesh(v, f)):
   m.cut(b)  m.bevel(.004)  m.weather("stone")  and all else a solid does: solids, sculpt
   thin, UVs, bake  m.fewer(tris=6000) or m.retopo(6000), .unwrap(2048), low.bake(high, 2048, want="normal ao edge=.006 p n"): paint by p in numpy
@@ -17,7 +17,8 @@ Means for a mesh of your own. relay-art door relay_art.py writes a Python module
   far versions, collision  m.write("SM_X.glb", far=[.5, .2], collide="mesh"): python   for Unreal  that .glb is ready; one of another program: art_ready("x.glb", "out/SM_X.glb"): ready
 A word after a colon is a page: art_spec("bones"), several at once: art_spec("python eyes comb"), or ask in your own words. What a stuff is in
 numbers: art_spec("oak brass soot"). By command line: relay-art view x.glb clip=Walk time=.4
-Look at both sheets before any paint, after large changes and last: a silent check has not judged form or proportion, where the worst faults are.
+Look at both sheets before any paint, after large changes and last: no check judges form, where the worst faults are.
+When done: art_look("x.glb", words="what it is, its use"): a folder for a fresh agent, who sees what its maker no longer can
 Judged highest: form far finer than what is delivered, edges and hollows shaped in it, then baked; paint of thousands of small marks, each with its own colour,
-turn and cause, not noise over all; the worst place seen near and mended, again.
-From Python each is a call of the mesh in hand: m.look(), m.view(), m.check(). Ready shapes, by recipe: art_spec("core").
+turn and cause, not noise over all; the worst place mended, again.
+From Python, of a mesh m: m.look(), m.view(), m.check(). Ready shapes, by recipe: art_spec("core").
