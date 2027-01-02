@@ -2613,5 +2613,12 @@ green_ = ball(30, (.0116,) * 3, at_, mat="Eye")
 green_.looks = {"Eye": {"color": (20, 200, 20)}}
 seen_ = [int((x[..., 1].astype(int) > x[..., 0].astype(int) + 25).sum()) for x in ((m + green_).view("front", near=[.03, -.08, .03, .04], size=500) for m in (face_, face_.shaped(blink=1)))]
 told("lids.to(m, 0) shuts the eye", seen_[0] > 20000 and seen_[1] < .003 * seen_[0], seen_)
+
+# Eyes too far apart are told of with nothing beside them that says how wide the face is, and a ball as large as a human's is not the one to change.
+set_ = lambda apart: {"eye_l": (apart / 2, -.07, .03), "eye_r": (-apart / 2, -.07, .03), "root": (0, -.09, .03), "base": (0, -.1, -.02), "tip": (0, -.12, -.01), "lip": (0, -.1, -.043), "chin": (0, -.09, -.09)}  # noqa: E731
+with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+    wide_, sized_, fine_ = ra.face(set_(.1)), ra.face(set_(.1), ball=.012), ra.face(set_(.063), ball=.012)
+told("eyes 100 mm apart are told of", any("pupil" in x for x in wide_) and not any("pupil" in x for x in fine_), (wide_, fine_))
+told("and the eyes are to move, not the balls to grow", any("nearer together, and the balls" in x for x in sized_) and not any("eyeball's width" in x for x in sized_), sized_)
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

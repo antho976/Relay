@@ -9207,13 +9207,22 @@ def face(places, mesh=None, ball=None, scale=None, drawn=False):
                     last, more = w, min(more, max(w - last, 0)) if last else more
                 cheeks = max(cheeks or 0, 2 * (last or 0)) or None
     out("height", tall, cheeks, "the face, from the nose's root to the chin, is", "squeezed flat: {} longer from eyes to chin, or narrower across the cheeks", "{} shorter, or wider across the cheeks")
-    out("eyes", wide.get("eye"), cheeks, "from pupil to pupil it is", "eyes {} further apart, or narrower cheeks", "eyes {} nearer together, or wider cheeks")
+    if cheeks is None and tall and "eyes" in h:        # no cheeks said and none to measure: by how tall the face is, more loosely
+        h["eyes"] = h["eyes"] * [.87, 1.13, 1] / _FACE["height"][2]
+    out("eyes", wide.get("eye"), tall if cheeks is None else cheeks, "from pupil to pupil it is", "eyes {} further apart" + ", or narrower cheeks" * bool(cheeks), "eyes {} nearer together, or " + ("wider cheeks" if cheeks else "a longer face"))
     out("mouth", wide.get("mouth"), cheeks, "the mouth's width is", "{} wider", "{} narrower")
     out("nose", high("root", "base"), tall, "the nose, root to base, is", "its base {} lower", "its base {} higher, and what is below longer")
     if mouth is not None and at.get("root") is not None and not any(" the nose, root to base" in " " + x for _, x in lines):
         out("lips", float(at["root"][0] - mouth[0]), tall, "the mouth lies below the nose's root by", "{} lower", "the mouth {} higher, or the chin lower")
     out("tip", deep("tip", "base"), high("root", "base"), "the nose's tip stands before its base by", "{} further out", "{} further in")
-    out("ball", 2 * ball if ball else None, wide.get("eye"), "an eyeball's width is", "{} larger", "{} smaller, opening and lids with it: round so large a ball they lie flat")
+    # Eyeballs are as large in all people, within a millimetre: of one that size it is the eyes that stand wrong.
+    size = 2 * ball * unit if ball and unit else 0
+    lo, hi, most = (22 <= size <= 27) * h["ball"]
+    if lo * u > 2 * ball or hi * u < 2 * ball if most and u else False:
+        measured["ball"] = (size, lo * u * unit, hi * u * unit, most * u * unit)
+        lines = [x for x in lines if " from pupil to pupil" not in " " + x[1]] + [(abs(size / (u * unit) - most) / (hi - lo) + 1, f"from pupil to pupil it is {said(u)}, and in people whose eyeballs are {said(2 * ball)} wide, as these are and as all have them, "
+                                                                                   f"{24 / hi:.0f} to {24 / lo:.0f} mm, mostly {24 / most:.0f}. Fix: eyes {said(abs(u - 24 / most / unit))} {'nearer together' if u * unit > 63 else 'further apart'}, and the balls as they are")]
+    out("ball", 2 * ball if ball and "ball" not in measured else None, wide.get("eye"), "an eyeball's width is", "{} larger", "{} smaller, opening and lids with it: round so large a ball they lie flat")
     out("outer", deep("root", "outer"), wide.get("eye"), "the outer corners of the eyes lie behind the nose's root by", "{} further back: the eyes turn round the face", "{} further forward")
     ear = at.get("ear")
     if look:
