@@ -1206,6 +1206,14 @@ class Mesh:
             o = self.copy(bones=on.bones, clips=on.clips, lent=dict(on.clips))
             o.joints, o.weights = np.full((len(self.v), 4), on.bones.names.index(whole)), np.tile(np.float32([1, 0, 0, 0]), (len(self.v), 1))
             return o if loose is None else _swings(o, on, loose, stiff)
+        if len(self.v) and len(on.v):
+            a, b = self.bounds(), on.bounds()
+            big, apart = (float(np.linalg.norm(np.subtract(x[1], x[0]))) for x in (a, b)), float(np.linalg.norm(np.maximum(np.maximum(np.subtract(a[0], b[1]), np.subtract(b[0], a[1])), 0)))
+            mine, its = big
+            if apart > max(mine, its):
+                _shown({"wrong": [f"hung: it lies {apart:.3g} m from the body it is hung on, which is {its:.3g} m from end to end, and it goes with bones that far off. Fix: lay it on the body first; both in metres, centimetres are m.move(scale=.01)"]})
+            elif its > 30 * max(mine, 1e-9) and its > 20 and mine < 3:
+                _shown({"wrong": [f"hung: the body is {its:.3g} m from end to end, and what hangs on it {mine:.3g} m. Fix: both in metres: a body in centimetres is body.move(scale=.01)"]})
         g = _job("hung", [on._arrays(), self._arrays()], whole=bool(whole), strips=_strips)["arrays"]
         c = np.asarray(on.f)[g["tri"].reshape(-1)]
         o = self.copy(bones=on.bones, clips=on.clips, lent=dict(on.clips))
@@ -2283,6 +2291,8 @@ class Mesh:
         and begins again, 0 beside 1, is led on over that seam; to say it yourself: {"along": (x, P)}, P its whole turn (one, or by point).
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open, by what stands within 10 cm, of a large thing within a twentieth of it ("ao=1": 1 m). What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
+        if high is not None and not isinstance(high, Mesh):
+            raise Wrong(f"bake: high is {type(high).__name__}, and it is one Mesh, the fine one" + (", or None" if not isinstance(high, (list, tuple)) else ""), "low.bake(high[0] + high[1] + ..): added they are one Mesh" if isinstance(high, (list, tuple)) else "low.bake(high, size=1024)")
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
         if high is not None and any(x.split("=")[0] == "normal" for x in want):
@@ -2678,6 +2688,18 @@ class Mesh:
         """A copy with bones, joints and weights: found from its shape, or where at={"knee_l": (x, y, z), "arm": [(..), (..), (..)]} says. spec("bones"). m.rig(f): f the flesh() it is the skin of, its own bones."""
         if isinstance(at, flesh):
             return at.hung(self)
+        if isinstance(at, dict) and len(self.v):
+            lo, hi = self.bounds()
+            size, off = float(np.linalg.norm(np.subtract(hi, lo))), []
+            for k, x in at.items():
+                try:
+                    x = np.asarray(x, np.float64)
+                except (TypeError, ValueError):
+                    continue
+                if x.ndim in (1, 2) and x.shape[-1] == 3 and x.size:
+                    off.append((float(np.linalg.norm(np.maximum(np.maximum(lo - x, x - hi), 0), axis=-1).max()), str(k)))
+            if off and max(off)[0] > .5 * size:
+                _shown({"wrong": [f"rig: {max(off)[1]} is given {max(off)[0]:.3g} m outside of the mesh, which is {size:.3g} m from end to end, from {np.round(lo, 3).tolist()} to {np.round(hi, 3).tolist()}. Fix: places in the mesh's own metres; centimetres are / 100"]})
         r = _job("bones", [self._arrays("mat")], at=_plain(at), bones=_plain(bones), hard=hard, drop=drop, base=_plain(root), only=only, mats=self.mats)
         g = r["arrays"]
         o = self.copy(bones=Bones(r["names"], g["up"], g["at"], g["turn"]), joints=g["j"].astype(np.int64), weights=g["w"])
@@ -3402,6 +3424,14 @@ def glowing(light, lo, hi, mat="Glow", cards=64, size=1024, power=1, hides=.3):
     there = at(grid)
     if not there.any():
         raise Wrong("glowing: light is 0 everywhere between lo and hi")
+    wrong = []
+    if there.max() > 20:
+        wrong.append(f"glowing: light goes up to {there.max():.3g}, and it is 0 to 1: all of it comes out white. Fix: / 255 if it is a picture's; how bright it is: power=")
+    wall = max((float(at(np.stack(np.meshgrid(*[np.linspace(lo[i], hi[i], 33) if i != k else [(lo, hi)[s][k] * (1 - 1e-6) + mid[k] * 1e-6] for i in range(3)], indexing="ij"), -1)).max()), f"{'xyz'[k]} = {(lo, hi)[s][k]:.4g}") for k in range(3) for s in (0, 1))
+    if wall[0] > .1 * there.max():
+        wrong.append(f"glowing: at the wall {wall[1]} there is still {100 * wall[0] / there.max():.0f} % of its brightest light, and it is cut off there, straight. Fix: a larger lo..hi, or light that falls to 0 before it")
+    if wrong:
+        _shown({"wrong": wrong})
     # Planes of every way and place, each with what the light is on it, add up along any line to what there is of it on that line (Crofton). Even in a room as wide as it is high, so that
     # most stand along what is long; a plane stays one when that room is drawn out again.
     by, lit = half / half[:2].max(), (grid[there.max(-1) > 0] - mid)
@@ -3669,6 +3699,9 @@ def _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only):
     places_ = lambda k=None, side=0, n=9: np.stack(np.meshgrid(*[np.linspace(a, b, n) if i != k else [ends[side][k]] for i, (a, b) in enumerate(zip(*ends))], indexing="ij"), -1).reshape(-1, 3)      # noqa: E731
     if len(meant) == 6 and all((says(places_(k, side)) < 0).all() for k in range(3) for side in (0, 1)) and (says(places_(n=24)) > 0).any():
         note["turned"] = "surface: f is below 0, inside, all round the sides of lo..hi: what comes is a block with a hollow in it. Fix: -f, if the hollow was to be the thing"
+        _shown({"wrong": [note["turned"]]})
+    elif len(meant) == 6 and all((says(places_(k, side)) < 0).all() for k in range(3) for side in (0, 1)):
+        note["turned"] = "surface: f is below 0, inside, at every place of lo..hi: what comes is that box itself. Fix: f above 0 outside the thing, in metres from its skin; or a larger lo..hi"
         _shown({"wrong": [note["turned"]]})
     for k, side, far, p in short:
         # A sliver beside an end that is cut open on purpose, as where a skirt flares or two legs meet: that end is trimmed after, and it goes with it.
@@ -4590,6 +4623,8 @@ def _too_thin(who, size, p, way, step):
 def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
     """Smooth noise at places p (.., 3) or (.., 2), as float32: round 0, a third to either side, seldom over 1. size: metres of its largest lumps, or one a column, drawn out:
     (.01, .01, .2). octaves: each half as large as the one before it and `rough` times as strong. ridge: 0 .. 1 instead, sharp crests at 1."""
+    if isinstance(p, tuple) and len(p) in (2, 3) and any(np.ndim(x) for x in p):        # (along, 0, 0): a column each, a number for all
+        p = np.stack(np.broadcast_arrays(*(np.asarray(x, np.float64) for x in p)), -1)
     p = _places("noise", p)
     given, size, seed = size, _sizes("noise", size, p), _seed("noise", seed)
     if not (np.ndim(octaves) == 0 and 1 <= octaves <= 32 and np.ndim(rough) == 0 and 0 <= rough <= 4):

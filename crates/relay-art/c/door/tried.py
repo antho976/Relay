@@ -2636,5 +2636,28 @@ for what_, make_, word_ in (("cloth cut in centimetres", lambda: flag_.settled(p
     except ra.Wrong as e:
         said_ = str(e)
     told(what_ + ": refused at once", word_ in said_ and time.time() - t_ < 5, said_[:200])
+
+# What gives no error and is seen in the result is told.
+def said_of(make):
+    with contextlib.redirect_stderr(io.StringIO()) as e, contextlib.redirect_stdout(io.StringIO()):
+        try:
+            make()
+        except Exception as x:
+            return f"{type(x).__name__}: {x}"
+    return e.getvalue()
+
+
+body_ = ball(20, (.3, .2, .9), (0, 0, .9)).rig({"spine": [(0, 0, .5), (0, 0, 1.4)]})
+badge_ = ball(8, (.03,) * 3, (0, -.2, .9), mat="Badge")
+glow_ = lambda p: np.exp(-(np.linalg.norm(p, axis=1) / .1) ** 2)        # noqa: E731
+for what_, make_, word_ in (("a field below 0 everywhere", lambda: ra.surface(lambda p: np.full(len(p), -1.), (-.1,) * 3, (.1,) * 3, .02), "that box itself"), ("a badge 5 m from its body", lambda: badge_.move((0, -5, 0)).hung(body_), "lies"),
+                            ("light cut at the walls", lambda: ra.glowing(glow_, (-.08,) * 3, (.08,) * 3, cards=16, size=256), "a larger lo..hi"), ("light in 0..255", lambda: ra.glowing(lambda p: 255 * glow_(p), (-.3,) * 3, (.3,) * 3, cards=16, size=256), "/ 255"),
+                            ("a joint in centimetres", lambda: body_.rig({"spine": [(0, 0, 50), (0, 0, 140)]}), "outside of the mesh"),
+                            ("bake of a list", lambda: body_.bake([badge_]), "one Mesh")):
+    told(what_ + " is told", word_ in said_of(make_), said_of(make_)[:200])
+for what_, make_ in (("a field", lambda: ra.surface(lambda p: np.linalg.norm(p, axis=1) - .08, (-.1,) * 3, (.1,) * 3, .01)), ("a badge on its body", lambda: badge_.hung(body_)), ("light", lambda: ra.glowing(glow_, (-.3,) * 3, (.3,) * 3, cards=16, size=256))):
+    told(what_ + " as it should be: no word", not said_of(make_), said_of(make_)[:200])
+x_ = np.linspace(0, .01, 50)
+told("noise takes a column and numbers", not said_of(lambda: ra.noise((x_, 0, 0), .0006)) and np.array_equal(ra.noise((x_, 0, 0), .0006), ra.noise(np.c_[x_, 0 * x_, 0 * x_], .0006)))
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
